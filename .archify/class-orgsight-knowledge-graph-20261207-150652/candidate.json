@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "OrgSight knowledge graph",
+    "locale": "en",
+    "output": ".archify/class-orgsight-knowledge-graph-20261207-150652/orgsight-knowledge-graph.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "grid" },
+  "types": [
+    {
+      "id": "project_item", "label": "ProjectItem", "kind": "record", "sublabel": "Ticket on a GitHub Projects board", "row": 0, "col": 0,
+      "attributes": [
+        { "name": "board", "type": "str" },
+        { "name": "status", "type": "str" },
+        { "name": "assignee", "type": "Person" }
+      ]
+    },
+    {
+      "id": "issue", "label": "Issue", "kind": "record", "sublabel": "Bug or feature request", "row": 0, "col": 1,
+      "attributes": [
+        { "name": "number", "type": "int" },
+        { "name": "state", "type": "open | closed" },
+        { "name": "labels", "type": "list[str]" }
+      ]
+    },
+    {
+      "id": "discussion", "label": "Discussion", "kind": "record", "sublabel": "Q&A thread", "row": 0, "col": 2,
+      "attributes": [
+        { "name": "category", "type": "str" },
+        { "name": "answered", "type": "bool" }
+      ]
+    },
+    {
+      "id": "person", "label": "Person", "kind": "record", "sublabel": "GitHub user, for 'who knows X'", "row": 1, "col": 0,
+      "attributes": [
+        { "name": "login", "type": "str" }
+      ]
+    },
+    {
+      "id": "pull_request", "label": "PullRequest", "kind": "record", "sublabel": "Change with its review threads", "row": 1, "col": 1,
+      "attributes": [
+        { "name": "number", "type": "int" },
+        { "name": "merged_at", "type": "datetime" },
+        { "name": "reviewers", "type": "list[Person]" }
+      ]
+    },
+    {
+      "id": "commit", "label": "Commit", "kind": "record", "sublabel": "Pinned point in history", "row": 1, "col": 2,
+      "attributes": [
+        { "name": "sha", "type": "str" },
+        { "name": "message", "type": "str" },
+        { "name": "author", "type": "Person" }
+      ]
+    },
+    {
+      "id": "service", "label": "Service", "kind": "record", "sublabel": "Deployed microservice", "row": 2, "col": 0,
+      "attributes": [
+        { "name": "name", "type": "str" },
+        { "name": "product", "type": "str" }
+      ]
+    },
+    {
+      "id": "repo", "label": "Repo", "kind": "record", "sublabel": "One of the 37 kptac repos", "row": 2, "col": 1,
+      "attributes": [
+        { "name": "name", "type": "str" },
+        { "name": "default_branch", "type": "str" }
+      ]
+    },
+    {
+      "id": "file", "label": "File", "kind": "record", "sublabel": "Source, config or doc file", "row": 2, "col": 2,
+      "attributes": [
+        { "name": "path", "type": "str" },
+        { "name": "language", "type": "str" }
+      ]
+    },
+    {
+      "id": "endpoint", "label": "Endpoint", "kind": "record", "sublabel": "HTTP route or queue topic", "row": 3, "col": 0,
+      "attributes": [
+        { "name": "kind", "type": "http | queue" },
+        { "name": "route_or_topic", "type": "str" }
+      ]
+    },
+    {
+      "id": "symbol", "label": "Symbol", "kind": "record", "sublabel": "Function, class or module", "row": 3, "col": 2,
+      "attributes": [
+        { "name": "qualified_name", "type": "str" },
+        { "name": "line_range", "type": "range" }
+      ]
+    }
+  ],
+  "relationships": [
+    { "id": "item_tracks_issue", "from": "project_item", "to": "issue", "kind": "association", "label": "tracks" },
+    { "id": "discussion_mentions_issue", "from": "discussion", "to": "issue", "kind": "association", "label": "mentions" },
+    { "id": "issue_fixed_by_pr", "from": "issue", "to": "pull_request", "kind": "association", "label": "fixed by" },
+    { "id": "person_authors_pr", "from": "person", "to": "pull_request", "kind": "association", "label": "authors / reviews" },
+    { "id": "pr_contains_commit", "from": "pull_request", "to": "commit", "kind": "composition", "label": "contains" },
+    { "id": "commit_modifies_file", "from": "commit", "to": "file", "kind": "association", "label": "modifies" },
+    { "id": "repo_contains_file", "from": "repo", "to": "file", "kind": "composition", "label": "contains" },
+    { "id": "repo_deploys_service", "from": "repo", "to": "service", "kind": "association", "label": "deploys as" },
+    { "id": "service_exposes_endpoint", "from": "service", "to": "endpoint", "kind": "composition", "label": "exposes" },
+    { "id": "file_defines_symbol", "from": "file", "to": "symbol", "kind": "composition", "label": "defines" },
+    { "id": "symbol_calls_endpoint", "from": "symbol", "to": "endpoint", "kind": "association", "label": "calls (cross-service)" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "How edges are built", "items": ["Deterministic first: 'fixes #123', linked-issue and timeline APIs, git history, tree-sitter calls", "Route ↔ HTTP client matching links services", "Claude fills gaps only where links live in prose"] },
+    { "dot": "amber", "title": "Questions it answers", "items": ["Why does X exist? Symbol → Commit → PR → Issue → Discussion", "Who knows X? Symbol → File → Commit/PR authors, by recency", "How does a flow work? Symbol → Endpoint → Service → next Symbol"] }
+  ]
+}

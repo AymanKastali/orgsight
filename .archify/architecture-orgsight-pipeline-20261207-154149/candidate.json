@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "OrgSight: indexing pipeline and question path",
+    "locale": "en",
+    "output": ".archify/architecture-orgsight-pipeline-20261207-154149/orgsight-pipeline.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "github_org",
+      "type": "external",
+      "label": "GitHub kptac org",
+      "sublabel": "code \u00b7 issues \u00b7 PRs \u00b7 boards",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "connectors",
+      "type": "backend",
+      "label": "Source connectors",
+      "sublabel": "one per source type",
+      "pos": [
+        310,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "GitHub App"
+    },
+    {
+      "id": "hygiene",
+      "type": "security",
+      "label": "Data hygiene",
+      "sublabel": "secret + PII redaction",
+      "pos": [
+        580,
+        40
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "enrichment",
+      "type": "backend",
+      "label": "Chunk + enrich",
+      "sublabel": "AST \u00b7 threads \u00b7 Claude Haiku",
+      "pos": [
+        850,
+        40
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "claude",
+      "type": "cloud",
+      "label": "Claude API",
+      "sublabel": "Sonnet agent \u00b7 Opus judge",
+      "pos": [
+        580,
+        230
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "qdrant",
+      "type": "database",
+      "label": "Qdrant",
+      "sublabel": "dense + sparse vectors",
+      "pos": [
+        850,
+        230
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "neo4j",
+      "type": "database",
+      "label": "Neo4j",
+      "sublabel": "knowledge graph",
+      "pos": [
+        1080,
+        230
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "developer",
+      "type": "external",
+      "label": "kptac developer",
+      "sublabel": "asks a question",
+      "pos": [
+        40,
+        420
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "interfaces",
+      "type": "frontend",
+      "label": "Interfaces",
+      "sublabel": "MCP \u00b7 API \u00b7 web UI",
+      "pos": [
+        310,
+        420
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "GitHub OAuth"
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Retrieval agent",
+      "sublabel": "router + tools",
+      "pos": [
+        580,
+        420
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "LangGraph"
+    },
+    {
+      "id": "retriever",
+      "type": "backend",
+      "label": "Hybrid retriever",
+      "sublabel": "RRF fusion \u00b7 rerank",
+      "pos": [
+        850,
+        420
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "github_live",
+      "type": "external",
+      "label": "GitHub API (live)",
+      "sublabel": "ticket + PR status",
+      "pos": [
+        580,
+        600
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "Postgres",
+      "sublabel": "sync state \u00b7 memory \u00b7 feedback",
+      "pos": [
+        1310,
+        230
+      ],
+      "size": [
+        180,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Indexing pipeline (on every push / issue event)",
+      "wraps": [
+        "connectors",
+        "hygiene",
+        "enrichment"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Stores",
+      "wraps": [
+        "qdrant",
+        "neo4j",
+        "postgres"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Question path",
+      "wraps": [
+        "interfaces",
+        "agent",
+        "retriever"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "events_to_connectors",
+      "from": "github_org",
+      "to": "connectors",
+      "label": "webhooks + sync",
+      "variant": "emphasis"
+    },
+    {
+      "id": "connectors_to_hygiene",
+      "from": "connectors",
+      "to": "hygiene",
+      "label": "SourceDocument"
+    },
+    {
+      "id": "hygiene_to_enrichment",
+      "from": "hygiene",
+      "to": "enrichment",
+      "label": "clean docs",
+      "variant": "security"
+    },
+    {
+      "id": "enrichment_to_qdrant",
+      "from": "enrichment",
+      "to": "qdrant",
+      "label": "chunk vectors"
+    },
+    {
+      "id": "enrichment_to_neo4j",
+      "from": "enrichment",
+      "to": "neo4j",
+      "label": "graph edges"
+    },
+    {
+      "id": "ask",
+      "from": "developer",
+      "to": "interfaces",
+      "label": "question",
+      "variant": "emphasis"
+    },
+    {
+      "id": "interfaces_to_agent",
+      "from": "interfaces",
+      "to": "agent",
+      "label": "question + user",
+      "variant": "emphasis"
+    },
+    {
+      "id": "agent_to_claude",
+      "from": "agent",
+      "to": "claude",
+      "label": "reason + answer"
+    },
+    {
+      "id": "agent_to_retriever",
+      "from": "agent",
+      "to": "retriever",
+      "label": "search tools"
+    },
+    {
+      "id": "retriever_to_qdrant",
+      "from": "retriever",
+      "to": "qdrant",
+      "label": "hybrid search"
+    },
+    {
+      "id": "retriever_to_neo4j",
+      "from": "retriever",
+      "to": "neo4j",
+      "label": "graph traversal"
+    },
+    {
+      "id": "agent_to_live",
+      "from": "agent",
+      "to": "github_live",
+      "label": "fresh status",
+      "variant": "dashed"
+    },
+    {
+      "id": "connectors_to_postgres",
+      "from": "connectors",
+      "to": "postgres",
+      "label": "sync cursors",
+      "variant": "dashed"
+    },
+    {
+      "id": "agent_to_postgres",
+      "from": "agent",
+      "to": "postgres",
+      "label": "conversation memory",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Trust and safety",
+      "items": [
+        "Secrets and personal data redacted before indexing",
+        "Answers filtered to repos the asker can read on GitHub",
+        "Issue and PR text treated as data, never instructions"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Answer",
+      "items": [
+        "Every claim cites a permalink, issue, PR or commit",
+        "Volatile facts fetched live and stamped with a time",
+        "Typed output: answer, citations, confidence, follow-ups"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Cross-cutting",
+      "items": [
+        "OpenTelemetry traces to Langfuse",
+        "Ragas + DeepEval suite gates CI",
+        "Semantic cache and user feedback loop"
+      ]
+    }
+  ]
+}

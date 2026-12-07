@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Secrets: only SOPS-encrypted files are committed
+.env
+.env.*
+!.env.example
+*.decrypted.*
+
+# Claude Code personal overrides
+.claude/settings.local.json
+
+# Archify review evidence
+.archify/**/review-*/
+.archify/**/visual-check/
+.archify/**/*.delivery.json
+.archify/**/*.finalize.json
+.archify/**/*.finalize-summary.json
+.archify/**/*.browser-check.json
+
+# kptac internals stay off the public repo
+docs/internal/
