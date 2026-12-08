@@ -1,7 +1,7 @@
 # 0018. Trace with OpenTelemetry into self-hosted Langfuse
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Debugging a bad Answer needs every Retrieval, tool and model call with its

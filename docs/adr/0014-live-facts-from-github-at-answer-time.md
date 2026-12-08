@@ -1,7 +1,7 @@
 # 0014. Fetch volatile facts live from GitHub
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Ticket status, PR state and assignees change hourly. An index answer that

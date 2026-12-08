@@ -1,7 +1,7 @@
 # 0002. Read GitHub through a GitHub App with githubkit
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 OrgSight reads code, issues, PRs, reviews, commits, Projects, discussions

@@ -1,7 +1,7 @@
 # 0010. Keep a Neo4j knowledge graph, deterministic Links first
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Most developer questions follow links: Symbol → Commit → PR → Issue for

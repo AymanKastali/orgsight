@@ -59,7 +59,7 @@ agent checks it.
 - **Behaviour lives on the model.** Rules about a Chunk are methods on
   `Chunk`, not free functions in a service that pokes at its fields.
 - **Anti-corruption layer.** GitHub API shapes exist only inside a
-  Connector. SDK types (`anthropic`, `voyageai`, `cohere`, `qdrant_client`,
+  Connector. SDK types (`anthropic`, `ollama`, `cohere`, `qdrant_client`,
   `neo4j`, `githubkit`, `redis`, `sqlalchemy`) exist only inside the adapter
   that wraps that SDK; the adapter translates to and from domain objects.
 - **Ports in the domain, adapters outside.** The domain declares what it

@@ -1,7 +1,7 @@
 # 0009. Rerank Candidates with Cohere Rerank
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Fused search returns many Candidates; only the best few should become

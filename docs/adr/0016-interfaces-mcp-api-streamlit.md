@@ -1,7 +1,7 @@
 # 0016. Serve Questions over MCP, a streaming API and Streamlit
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 kptac developers already use Claude Code; others want a web page. The

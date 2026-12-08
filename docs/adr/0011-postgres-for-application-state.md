@@ -1,7 +1,7 @@
 # 0011. Keep application state in Postgres
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Sync cursors, users, Feedback, Eval run results and agent conversation

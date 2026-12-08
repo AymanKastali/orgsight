@@ -1,7 +1,7 @@
 # 0004. Queue indexing jobs on Redis Streams
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Webhooks and reconciliation produce indexing jobs that workers process in

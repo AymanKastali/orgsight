@@ -1,7 +1,7 @@
 # 0001. Use Python 3.14 with uv, ruff, ty and pytest
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 The AI ecosystem (model SDKs, eval and agent frameworks) is Python-first, and
