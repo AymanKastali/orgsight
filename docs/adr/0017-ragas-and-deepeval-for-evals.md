@@ -1,7 +1,7 @@
 # 0017. Evaluate with Ragas, DeepEval and our own retrieval metrics
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Every change to chunking, embeddings, retrieval, prompts or the agent must

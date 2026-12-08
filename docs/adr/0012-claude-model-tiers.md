@@ -1,7 +1,7 @@
 # 0012. Use Claude in three tiers through the Anthropic API
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 kptac already approves Claude. Calls range from cheap and frequent (Context

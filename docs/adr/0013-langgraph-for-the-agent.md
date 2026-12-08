@@ -1,7 +1,7 @@
 # 0013. Build the agent with LangGraph
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 The agent routes a Question, calls retrieval and live tools in a loop with

@@ -1,7 +1,7 @@
 # 0005. Redact with gitleaks and Presidio before indexing
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Repos and tickets contain secrets and personal data. Anything embedded,

@@ -1,7 +1,7 @@
 # 0003. Sync by webhook, repaired by scheduled reconciliation
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Answers must reflect changes within minutes, and webhooks can be missed

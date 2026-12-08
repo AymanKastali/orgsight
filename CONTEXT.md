@@ -10,10 +10,14 @@ changes, rename it in the code too.
 | **Source** | A kind of knowledge OrgSight reads: code, issue, pull request, review, commit, discussion, wiki, project item. | provider, integration |
 | **Connector** | The adapter that reads one Source from GitHub and emits SourceDocuments. The only place GitHub's API shapes appear. | fetcher, crawler, loader |
 | **SourceDocument** | One item from a Source in OrgSight's common shape: text, permalink, repo, author, timestamps and version (commit SHA or `updated_at`). | record, payload, doc |
+| **SourceDocument ref** | The text that names one SourceDocument: `owner/name:path` for code, `owner/name#123` for an issue or pull request. Golden questions name their expected Evidence with it. | id, key |
+| **Comment** | One comment on an issue or pull request, with its author login and permalink. Bot comments are not read. | note, reply |
+| **Review thread** | The review comments on one diff hunk of a pull request, kept with the hunk and its file path. | review comment chain |
 | **Sync** | Bringing the index up to date with GitHub. A *webhook sync* handles one event; a *reconciliation sync* walks a Source to repair missed events. | crawl, refresh |
 | **Sync cursor** | The per-Source position a reconciliation sync resumes from. Stored in Postgres. | checkpoint, offset |
 | **Indexing job** | One unit of work on the Redis Stream, keyed by Source + item + version so reprocessing is idempotent. | task, message |
 | **Redaction** | Replacing secrets and personal data in a SourceDocument before it is chunked, embedded or sent to an LLM. | scrubbing, sanitizing |
+| **Finding** | One secret or piece of personal data located in a text, by kind and character span. Redaction replaces each with `[REDACTED:<kind>]`. | match, hit, detection |
 | **Chunk** | A retrievable piece of a SourceDocument: a function or class for code, a comment thread for issues and PRs, a section for docs. | segment, split, passage |
 | **Context header** | A short Claude Haiku–written note prepended to a Chunk that situates it in its SourceDocument (contextual retrieval). | enrichment text, prefix |
 | **Summary** | A generated overview of a file, repo or service, indexed beside its Chunks for broad questions. | digest, abstract |

@@ -20,7 +20,7 @@ project. Work as a mentor:
   tool calling, evals…), explain the concept in a few plain sentences and map
   it to the closest backend idea (index, second-pass sort, RPC, regression
   suite). One new concept per step.
-- Build each mechanism by hand with the plain SDKs (Anthropic, Voyage, Qdrant)
+- Build each mechanism by hand with the plain SDKs (Anthropic, Ollama, Qdrant)
   before adopting the framework that wraps it (LangGraph, RedisVL), so the
   builder sees what the abstraction hides.
 - After a step runs, point out what to observe: the retrieved chunks, the
@@ -58,7 +58,7 @@ Clean code and domain-driven design are part of done, not a later pass:
 
 - kptac code, tickets and answers stay internal. Tests and the public demo use
   fixtures or public GitHub orgs.
-- Secrets live in SOPS-encrypted files; plaintext `.env` files stay untracked.
+- Secrets live in an untracked `.env`; the committed `.env.example` lists the names.
 - Redaction (gitleaks + Presidio) runs before anything is embedded, sent to an
   LLM or stored.
 

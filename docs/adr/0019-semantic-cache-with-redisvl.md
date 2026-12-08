@@ -1,7 +1,7 @@
 # 0019. Cache Answers by meaning with RedisVL
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Developers ask the same question in different words; repeating Retrieval

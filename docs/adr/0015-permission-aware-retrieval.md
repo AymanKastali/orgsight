@@ -1,7 +1,7 @@
 # 0015. Filter Retrieval by what the Asker can read
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 An Asker must never see content from repos or boards they cannot access on

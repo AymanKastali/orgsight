@@ -1,7 +1,7 @@
 # 0008. Use Qdrant for hybrid vector and keyword search
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Retrieval needs dense (meaning) and sparse (BM25 keyword) search fused

@@ -1,7 +1,7 @@
 # 0020. Deploy with Docker Compose on a Hetzner VM
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted; secrets superseded by [0022](0022-secrets-in-an-untracked-env-file.md)
 
 ## Context
 The builder ruled out AWS and Kubernetes. The same setup should run locally

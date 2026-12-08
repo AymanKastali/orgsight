@@ -1,6 +1,6 @@
 # OrgSight: architecture
 
-Status: awaiting approval
+Status: approved 2026-12-07
 
 How OrgSight is built, kept current with the code. What it is for lives in
 [product.md](product.md); why each choice was made lives in [adr/](adr/);
@@ -86,7 +86,7 @@ of truth and this column is deleted.
 | Indexing jobs | Redis Streams, `redis` | Redis 8.12.1, redis-py 8.2.0 | [0004](adr/0004-redis-streams-for-indexing-jobs.md) |
 | Redaction | gitleaks, Presidio | 8.30.1, 2.2.366 | [0005](adr/0005-redaction-with-gitleaks-and-presidio.md) |
 | Chunking | `tree-sitter`, `tree-sitter-language-pack`, `markdown-it-py` | 0.27.0, 2.0.0, 4.3.0 | [0006](adr/0006-source-aware-chunking-with-tree-sitter.md) |
-| Embeddings | `voyageai`: `voyage-code-4` + a Voyage text model | 0.6.1 | [0007](adr/0007-voyage-embeddings-per-source-kind.md) |
+| Embeddings | Ollama serving `qwen3-embedding:4b`, `ollama` client | 0.40.21, 0.6.5 | [0021](adr/0021-local-embeddings-with-qwen3-and-ollama.md) |
 | Vector and sparse search | Qdrant, `qdrant-client` | 1.20.3, 1.20.0 | [0008](adr/0008-qdrant-for-hybrid-search.md) |
 | Rerank | Cohere Rerank, `cohere` | 7.3.2 | [0009](adr/0009-cohere-rerank.md) |
 | Knowledge graph | Neo4j Community, `neo4j`, `neo4j-graphrag` | 2026.10.2, 6.4.1, 1.24.0 | [0010](adr/0010-neo4j-knowledge-graph-deterministic-links-first.md) |
@@ -97,7 +97,7 @@ of truth and this column is deleted.
 | Evaluation | Ragas, DeepEval | 0.4.4, 4.3.7 | [0017](adr/0017-ragas-and-deepeval-for-evals.md) |
 | Observability | OpenTelemetry SDK, Langfuse (self-hosted) | 1.46.1, server 4.94.0, SDK 5.3.0 | [0018](adr/0018-opentelemetry-and-langfuse.md) |
 | Semantic cache | RedisVL | 0.34.0 | [0019](adr/0019-semantic-cache-with-redisvl.md) |
-| Deploy | Docker Engine + Compose, Hetzner, Terraform + `hcloud`, Caddy, SOPS, GitHub Actions + GHCR | 29.10.1 + 5.8.1, 1.17.3 + 1.71.0, 2.11.9, 3.13.3 | [0020](adr/0020-docker-compose-on-hetzner.md) |
+| Deploy | Docker Engine + Compose, Hetzner, Terraform + `hcloud`, Caddy, GitHub Actions + GHCR, untracked `.env` | 29.10.1 + 5.8.1, 1.17.3 + 1.71.0, 2.11.9 | [0020](adr/0020-docker-compose-on-hetzner.md), [0022](adr/0022-secrets-in-an-untracked-env-file.md) |
 
 ## Technical risks
 

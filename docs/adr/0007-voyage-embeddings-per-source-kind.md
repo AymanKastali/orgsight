@@ -1,7 +1,7 @@
 # 0007. Embed with Voyage: a code model and a text model
 
 Date: 2026-12-07
-Status: Proposed
+Status: Superseded by [0021](0021-local-embeddings-with-qwen3-and-ollama.md)
 
 ## Context
 Code and prose embed best with different models. Vendor benchmarks are

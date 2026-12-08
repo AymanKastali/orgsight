@@ -5,11 +5,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Secrets: only SOPS-encrypted files are committed
+# Secrets stay local; .env.example lists the names
 .env
 .env.*
 !.env.example
-*.decrypted.*
 
 # Claude Code personal overrides
 .claude/settings.local.json
@@ -24,3 +23,6 @@ __pycache__/
 
 # kptac internals stay off the public repo
 docs/internal/
+
+# kptac Golden set and Eval run outputs; only Baseline numbers are committed (docs/evals/)
+evals/

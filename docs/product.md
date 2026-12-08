@@ -1,6 +1,6 @@
 # OrgSight: product
 
-Status: awaiting approval
+Status: approved 2026-12-07
 
 What OrgSight is for and how we know it works. How it is built lives in
 [architecture.md](architecture.md); why each choice was made lives in

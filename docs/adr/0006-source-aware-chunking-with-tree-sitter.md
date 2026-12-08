@@ -1,7 +1,7 @@
 # 0006. Chunk each Source by its own structure
 
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ## Context
 Fixed-size chunks cut functions in half and mix unrelated comments, which
