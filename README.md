@@ -47,3 +47,10 @@ uv run orgsight ask "How does escape handle objects with an __html__ method?"
 ```bash
 make checks
 ```
+
+Run them before every commit, with gitleaks on the staged changes, once per
+clone:
+
+```bash
+make hooks
+```

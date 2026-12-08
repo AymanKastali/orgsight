@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs before each commit: block secrets in the staged changes, then run the checks CI runs.
+set -e
+gitleaks git --pre-commit --staged --no-banner
+make checks
