@@ -1,11 +1,14 @@
 # Everyday commands. Run `make` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help stores stores-gpu stores-down embedding-model format checks
+.PHONY: help hooks stores stores-gpu stores-down embedding-model format checks
 
 EMBEDDING_MODEL := qwen3-embedding:4b
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-16s %s\n", $$1, $$2}'
+
+hooks: ## Run gitleaks and the checks before every commit
+	git config core.hooksPath .githooks
 
 stores: ## Start Qdrant and Ollama, Ollama on the CPU
 	docker compose up -d
