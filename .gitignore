@@ -21,8 +21,8 @@ __pycache__/
 .archify/**/*.finalize-summary.json
 .archify/**/*.browser-check.json
 
-# kptac internals stay off the public repo
+# Private notes stay off the public repo
 docs/internal/
 
-# kptac Golden set and Eval run outputs; only Baseline numbers are committed (docs/evals/)
+# Golden set and Eval run outputs; only Baseline numbers are committed (docs/evals/)
 evals/

@@ -18,7 +18,7 @@ new design gets a short spec in `docs/superpowers/specs/` first.
 1. **Foundation and Baseline.** Connector port; code, issues and PRs
    Connectors; Redaction; source-aware chunking; dense embeddings; naive
    retrieve-then-answer with Citations; CLI. Collect 50+ Golden questions
-   across all six Routes with kptac developers. **Measure the Baseline.**
+   across all six Routes. **Measure the Baseline.**
 2. **Retrieval quality.** Hybrid search, Rerank, Context headers,
    Summaries, metadata filters. Retrieval eval in CI. Publish metric deltas
    against the Baseline.
@@ -31,6 +31,6 @@ new design gets a short spec in `docs/superpowers/specs/` first.
    permission-aware Retrieval, Langfuse tracing, semantic cache, Feedback,
    cost and latency dashboards, Terraform and Docker Compose deploy.
 6. **Portfolio packaging.** Public README, architecture diagram, eval
-   results, demo video. The public demo runs on open-source orgs so no kptac
-   data leaves the company.
-7. **Later.** More Connectors (Sentry, Slack, Notion) as kptac needs them.
+   results, demo video. The public demo runs on the builder's public repos,
+   so no private repo content is shown.
+7. **Later.** More Connectors (Sentry, Slack, Notion) as they become useful.

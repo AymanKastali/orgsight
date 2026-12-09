@@ -62,7 +62,7 @@
       ]
     },
     {
-      "id": "repo", "label": "Repo", "kind": "record", "sublabel": "One of the 37 kptac repos", "row": 2, "col": 1,
+      "id": "repo", "label": "Repo", "kind": "record", "sublabel": "One of the builder's 30 repos", "row": 2, "col": 1,
       "attributes": [
         { "name": "name", "type": "str" },
         { "name": "default_branch", "type": "str" }
