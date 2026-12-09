@@ -8,10 +8,10 @@ What OrgSight is for and how we know it works. How it is built lives in
 
 ## Intent
 
-One place where a kptac developer can ask anything they would otherwise ask a
-teammate: how a flow works, why code changed, what a ticket's status is, who
-knows an area, what broke last time. Answers are grounded in kptac's own
-engineering knowledge (code, tickets, issues, pull requests, reviews,
+One place where the builder can ask anything about their own GitHub repos
+they would otherwise dig for by hand: how a flow works, why code changed,
+what a ticket's status is, who touched an area, what broke last time.
+Answers are grounded in the repos' own engineering knowledge (code, tickets, issues, pull requests, reviews,
 commits, discussions, docs) and link to their sources.
 
 Two goals, both of which count:
@@ -19,8 +19,8 @@ Two goals, both of which count:
 1. **Portfolio.** A real, hands-on AI project that demonstrates current RAG
    and AI-engineering practice end to end: multi-source ingestion, knowledge
    graph, hybrid retrieval, agents, evaluation, observability and deployment.
-2. **Real use at kptac.** Replace "ask another developer" and manual
-   Claude-assisted searching.
+2. **Real use on the builder's repos.** Replace digging through old code,
+   issues and PRs by hand, and manual Claude-assisted searching.
 
 ## Questions it must answer
 
@@ -52,8 +52,8 @@ Each row is a Route; the Golden set covers all six.
 
 ## How we know it works
 
-- A Golden set of 50+ questions across all six Routes, written with kptac
-  developers, each with its known good Answer and Evidence.
+- A Golden set of 50+ questions across all six Routes, written by the
+  builder, each with its known good Answer and Evidence.
 - Every Eval run reports retrieval metrics (recall@k, MRR) and answer metrics
   (faithfulness, correctness, Citation correctness) against the Baseline.
 - Target numbers are set after the phase 1 Baseline exists; before that any
@@ -90,17 +90,18 @@ an ADR.
 
 ## Knowledge sources
 
-Measured in the kptac GitHub org on 2026-12-07; the per-repo inventory is
-kept internally, outside this repo.
+Measured in the builder's GitHub account on 2026-12-09
+([ADR 0023](adr/0023-index-the-builders-own-repos.md)); totals only, so no
+private repo is named here.
 
 | Source | Volume |
 | --- | --- |
-| Code | ~37 repos in Python, Go and Node/TS, grouped in service families |
-| Issues | ~1,400 |
-| Pull requests + reviews | ~3,500 |
-| Commits | all history: messages, authors, files touched |
-| Projects (tickets) | several boards |
-| Discussions | one repo |
+| Code | 30 repos (5 private), mostly Python and Go, some C++, JavaScript and HTML |
+| Issues | ~130, in 5 repos |
+| Pull requests + reviews | ~270 |
+| Commits | ~1,100 on default branches: messages, authors, files touched |
+| Projects (tickets) | 6 boards |
+| Discussions | none yet |
 | Wikis, READMEs, docs folders | all repos; wiki content not yet verified |
 | Releases, Actions runs | all repos: "when did X ship", "why is CI failing" |
 
@@ -109,9 +110,9 @@ a new Connector, not a redesign.
 
 ## Product constraints
 
-- **Confidentiality.** kptac code, tickets and answers stay internal. The
-  public demo runs the same pipeline on public GitHub orgs.
-- **Personal data.** Issues and PR comments contain names and possibly
-  customer data. Redaction runs before indexing, and the expertise Route
+- **Confidentiality.** Private repos' code, issues and answers stay off
+  this public repo. The public demo runs on the builder's public repos.
+- **Personal data.** Issues and PR comments can contain other people's
+  names, emails and pasted secrets. Redaction runs before indexing, and the expertise Route
   uses only GitHub authorship the Asker can already see.
 - **Ticket freshness.** Status questions use Live facts, never the index alone.

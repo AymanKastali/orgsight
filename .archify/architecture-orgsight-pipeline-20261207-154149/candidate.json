@@ -11,7 +11,7 @@
     {
       "id": "github_org",
       "type": "external",
-      "label": "GitHub kptac org",
+      "label": "Your GitHub repos",
       "sublabel": "code \u00b7 issues \u00b7 PRs \u00b7 boards",
       "pos": [
         40,
@@ -110,7 +110,7 @@
     {
       "id": "developer",
       "type": "external",
-      "label": "kptac developer",
+      "label": "Builder",
       "sublabel": "asks a question",
       "pos": [
         40,

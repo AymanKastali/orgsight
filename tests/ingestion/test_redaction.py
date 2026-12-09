@@ -122,3 +122,10 @@ def test_counts_report_findings_per_kind_across_body_and_comments():
 
     assert result.counts[FindingKind.EMAIL] == 2
     assert result.counts[FindingKind.SECRET] == 0
+
+
+def test_a_finding_contains_a_span_inside_it_but_not_one_reaching_past_it():
+    outer = Finding(FindingKind.SECRET, 2, 10)
+
+    assert outer.contains(Finding(FindingKind.SECRET, 2, 10))
+    assert not outer.contains(Finding(FindingKind.SECRET, 5, 11))

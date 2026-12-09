@@ -1,7 +1,8 @@
 # OrgSight
 
-A RAG assistant over the kptac GitHub org: code, Projects tickets, issues,
-PRs, reviews, commits, discussions and wikis. Each question has one home:
+A RAG assistant over the builder's own GitHub repos (not the kptac org,
+[ADR 0023](docs/adr/0023-index-the-builders-own-repos.md)): code, Projects
+tickets, issues, PRs, reviews, commits, discussions and wikis. Each question has one home:
 
 - What it is for and how we know it works: [docs/product.md](docs/product.md)
 - How it is built, and the stack: [docs/architecture.md](docs/architecture.md)
@@ -54,10 +55,11 @@ Clean code and domain-driven design are part of done, not a later pass:
   the diff. Fix each finding, or tell the builder why a finding is wrong.
   Then run the checks above.
 
-## kptac data
+## Repo data
 
-- kptac code, tickets and answers stay internal. Tests and the public demo use
-  fixtures or public GitHub orgs.
+- Private repos' code, issues and answers stay off this public repo. Tests use
+  fixtures recorded from public repos; the public demo runs on the builder's
+  public repos.
 - Secrets live in an untracked `.env`; the committed `.env.example` lists the names.
 - Redaction (gitleaks + Presidio) runs before anything is embedded, sent to an
   LLM or stored.

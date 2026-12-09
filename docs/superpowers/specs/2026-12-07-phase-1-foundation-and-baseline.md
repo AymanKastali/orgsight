@@ -13,7 +13,7 @@ choices already justified in an ADR are linked, not repeated.
 At the end of phase 1 the builder can run, on their machine:
 
 ```text
-orgsight index              # read kptac code, issues and PRs into Qdrant
+orgsight index              # read your repos' code, issues and PRs into Qdrant
 orgsight ask "How does an order get paid end to end?"
 orgsight eval --baseline    # score the pipeline on the Golden set
 ```
@@ -44,12 +44,13 @@ Out, and in which phase it arrives:
 | MCP server, HTTP API, Streamlit UI, conversation memory | 4 |
 | GitHub App, webhooks, Redis Streams, Postgres, permission filtering, Langfuse, deploy | 5 |
 
-## Before the first kptac index
+## Before the first index of the builder's repos
 
 Everything up to and including the CLI is built and tested on a public
-GitHub repo first. Indexing kptac then needs a read-only fine-grained token
-(contents, issues, pull requests) owned by the kptac org, which an org
-admin may have to approve. A coverage check lists the repos the token can
+GitHub repo first. Indexing the builder's repos
+([ADR 0023](../../adr/0023-index-the-builders-own-repos.md)) then needs a
+read-only fine-grained token (contents, issues, pull requests, metadata)
+owned by the builder and covering all their repos. A coverage check lists the repos the token can
 and cannot read before the first `index`; unreadable repos are either
 granted or left out of the Golden set's expected Evidence.
 
@@ -74,8 +75,8 @@ For each repo the token can read, or each `--repo` given:
      version (commit SHA for code, `updated_at` otherwise), state (open,
      closed, merged) as of indexing, and its permalink.
 2. **Redact** ([ADR 0005](../../adr/0005-redaction-with-gitleaks-and-presidio.md)).
-   gitleaks finds secrets; Presidio, with its English models (kptac
-   writes tickets in English), finds emails, phone numbers, card
+   gitleaks finds secrets; Presidio, with its English models (the
+   builder writes in English), finds emails, phone numbers, card
    numbers, IBANs, IP addresses and person names in issue and PR prose.
    Each finding becomes `[REDACTED:<kind>]`. Author logins are GitHub
    metadata and stay. `index` prints a count per kind so false positives
@@ -88,7 +89,7 @@ For each repo the token can read, or each `--repo` given:
    Chunk starts with its document's title or path so it reads on its own.
 4. **Embed** ([ADR 0021](../../adr/0021-local-embeddings-with-qwen3-and-ollama.md)).
    Every Chunk, code and prose alike, with `qwen3-embedding:4b` running
-   locally in Ollama, into one Qdrant collection. No kptac text leaves the
+   locally in Ollama, into one Qdrant collection. No repo text leaves the
    machine at this step.
 5. **Store** ([ADR 0008](../../adr/0008-qdrant-for-hybrid-search.md), dense
    vectors only). The point id derives from the SourceDocument and the
@@ -125,8 +126,8 @@ phase 3.
 
 ### Evaluation
 
-**Golden set.** A YAML file of 50+ Golden questions written with kptac
-developers, covering all six Routes in [product.md](../../product.md),
+**Golden set.** A YAML file of 50+ Golden questions written by the
+builder, covering all six Routes in [product.md](../../product.md),
 including the Routes phase 1 cannot serve well yet (ticket status,
 expertise): their low scores are the point of a Baseline. Each entry has
 the Question, its Route, the known good Answer, and the expected Evidence
@@ -148,19 +149,19 @@ Results are reported per Route and overall, with token counts, cost and
 latency. `--baseline` marks the run as the Baseline; later runs print their
 delta against it.
 
-## Where kptac data lives
+## Where private data lives
 
 The repo is public, so:
 
-- The kptac Golden set is a gitignored file on the builder's machine,
-  shared with the reviewing developer directly. It has no backup, so where
+- The Golden set is a gitignored file on the builder's machine. It has
+  no backup, so where
   it lives longer term is revisited once it holds real questions.
 - Every Eval run's full output (Questions, Answers, Evidence) lives in a
   gitignored folder.
 - The Baseline's **numbers only** (metrics per Route, cost, latency, date,
   commit) are committed to `docs/evals/baseline.md`.
 - Tests use fixtures recorded from a public GitHub repo; no test touches
-  the network or kptac data.
+  the network or private repo data.
 - Credentials (the GitHub token and the Anthropic API key) live in an untracked `.env` that
   Settings reads.
 
@@ -197,12 +198,11 @@ neighbours, token counts and finally the Baseline numbers.
 
 ## Done when
 
-- `orgsight index` has indexed all kptac repos' code, issues and PRs and
+- `orgsight index` has indexed all the builder's repos' code, issues and PRs and
   printed the corpus and cost report.
 - `orgsight ask` answers the six example questions in product.md with
   Citations that open the right place on GitHub.
-- The Golden set has 50+ questions across all six Routes, reviewed by at
-  least one kptac developer besides the builder.
+- The Golden set has 50+ questions across all six Routes.
 - An Eval run is stored as the Baseline and its numbers are committed.
 - ruff format, ruff check, ty, import-linter and pytest pass locally and
   in CI; the clean-code-reviewer agent has no open findings.

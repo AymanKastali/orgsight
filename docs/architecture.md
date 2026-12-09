@@ -104,8 +104,8 @@ of truth and this column is deleted.
 - **GitHub rate limits.** A full Sync of ~5,000 issues and PRs with comments
   and timelines needs the GitHub App token, GraphQL batching and backoff.
 - **Cross-service Links are heuristic.** Per-framework extractors (FastAPI,
-  Django, Gin, Express) start with what kptac actually uses.
-- **Embedding choice is unverified on kptac data.** Phase 2 compares options
+  Django, Gin, Express) start with what the builder's repos actually use.
+- **Embedding choice is unverified on the builder's repos.** Phase 2 compares options
   on the Golden set.
 - **Cost.** Context headers are one Haiku call per Chunk on first index;
   phase 1 measures corpus size before enabling them.
