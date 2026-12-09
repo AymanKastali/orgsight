@@ -220,7 +220,7 @@ Spec: `docs/superpowers/specs/2026-12-09-redaction-adapters-design.md`. Read it 
 **Interfaces:**
 - Consumes: `SecretFinder`, `PersonalDataFinder`, `Finding`, `FindingKind`, `PROSE_KINDS`, `CODE_KINDS`, `merge_findings` (Task 3, `orgsight.ingestion.redaction`).
 - Produces:
-  - `GitleaksSecretFinder(binary: str = "gitleaks")` with `find_secrets(text: str) -> list[Finding]`, and `SecretScanFailed(Exception)`, both in `gitleaks_secret_finder.py`. Task 13's composition root builds one finder; nothing catches `SecretScanFailed`.
+  - `GitleaksSecretFinder(binary: str = "gitleaks", timeout_seconds: float = 600)` with `find_secrets(text: str) -> list[Finding]`, and `SecretScanFailed(Exception)`, both in `gitleaks_secret_finder.py`. Task 13's composition root builds one finder; nothing catches `SecretScanFailed`.
   - `PresidioPersonalDataFinder(window_length: int = 1_000_000)` (score threshold: module constant `SCORE_THRESHOLD = 0.3`) with `find_personal_data(text: str, kinds: frozenset[FindingKind]) -> list[Finding]`. Building it loads the spaCy model, which takes seconds, so build one and reuse it.
   - Both may return overlapping or duplicate Findings; `redact_document` merges them with `merge_findings`.
 

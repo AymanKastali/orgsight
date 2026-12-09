@@ -1,3 +1,6 @@
+import logging
+
+from orgsight.adapters.presidio_personal_data_finder import PresidioPersonalDataFinder
 from orgsight.ingestion.redaction import (
     CODE_KINDS,
     PROSE_KINDS,
@@ -61,3 +64,10 @@ def test_an_email_cut_by_a_window_edge_is_found_whole(personal_data_finder):
 
 def test_empty_text_gives_no_findings(personal_data_finder):
     assert personal_data_finder.find_personal_data("", PROSE_KINDS) == []
+
+
+def test_building_a_finder_logs_no_warnings(caplog):
+    with caplog.at_level(logging.WARNING):
+        PresidioPersonalDataFinder(window_length=TEST_WINDOW_LENGTH)
+
+    assert caplog.records == []

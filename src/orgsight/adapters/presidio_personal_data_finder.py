@@ -4,7 +4,9 @@ spaCy's named-entity model finds names from context; Presidio's pattern
 recognizers find emails, phone numbers, cards, IBANs and IP addresses.
 """
 
-from collections.abc import Iterator
+import logging
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
@@ -79,7 +81,22 @@ def _analyzer_on_spacy_model(window_length: int) -> AnalyzerEngine:
     nlp_engine = SpacyNlpEngine(models=[{"lang_code": LANGUAGE, "model_name": SPACY_MODEL}])
     nlp_engine.load()
     nlp_engine.get_nlp(LANGUAGE).max_length = window_length
-    return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=[LANGUAGE])
+    with _presidio_warnings_silenced():
+        return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=[LANGUAGE])
+
+
+@contextmanager
+def _presidio_warnings_silenced() -> Generator[None]:
+    """Presidio's default configuration lists recognizers for other languages, and building an
+    English-only analyzer warns once for each one it skips. Those warnings say nothing about our
+    texts, so they are muted while the analyzer is built, and only then."""
+    presidio_logger = logging.getLogger("presidio-analyzer")
+    level_before = presidio_logger.level
+    presidio_logger.setLevel(logging.ERROR)
+    try:
+        yield
+    finally:
+        presidio_logger.setLevel(level_before)
 
 
 def _windows(text_length: int, window_length: int) -> Iterator[tuple[int, int]]:
