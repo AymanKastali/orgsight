@@ -28,6 +28,8 @@ GITLEAKS_STDIN_SCAN = (
     "--report-path",
     "-",
 )
+# Far longer than any one text takes; a hung gitleaks must stop indexing, not block it forever.
+SCAN_TIMEOUT_SECONDS = 600
 # Settings that could replace the built-in rules with weaker ones.
 GITLEAKS_CONFIG_VARIABLES = frozenset({"GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"})
 
@@ -61,12 +63,15 @@ class _ReportedSecret:
 
 
 class GitleaksSecretFinder:
-    def __init__(self, binary: str = "gitleaks") -> None:
+    def __init__(
+        self, binary: str = "gitleaks", timeout_seconds: float = SCAN_TIMEOUT_SECONDS
+    ) -> None:
         self._binary = binary
+        self._timeout_seconds = timeout_seconds
 
     def find_secrets(self, text: str) -> list[Finding]:
         scanned_text = _ScannedText(text)
-        report = _run_gitleaks(self._binary, text)
+        report = _run_gitleaks(self._binary, text, self._timeout_seconds)
         return [
             finding
             for reported_secret in _parse_report(report)
@@ -74,7 +79,7 @@ class GitleaksSecretFinder:
         ]
 
 
-def _run_gitleaks(binary: str, text: str) -> str:
+def _run_gitleaks(binary: str, text: str, timeout_seconds: float) -> str:
     """Scans with the built-in rules only: no config variable, and an empty working directory."""
     environment = {
         name: value for name, value in os.environ.items() if name not in GITLEAKS_CONFIG_VARIABLES
@@ -89,9 +94,13 @@ def _run_gitleaks(binary: str, text: str) -> str:
                 check=False,
                 env=environment,
                 cwd=empty_directory,
+                timeout=timeout_seconds,
             )
         except OSError as error:
             raise SecretScanFailed(f"could not start {binary}: {error}") from error
+        except subprocess.TimeoutExpired:
+            # `from None`: the expired call keeps whatever gitleaks had printed, secrets included.
+            raise SecretScanFailed(f"gitleaks did not finish within {timeout_seconds}s") from None
         except UnicodeEncodeError as error:
             raise SecretScanFailed(f"the text is not valid UTF-8: {error.reason}") from None
     if completed.returncode != 0:

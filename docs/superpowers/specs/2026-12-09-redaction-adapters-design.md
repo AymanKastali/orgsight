@@ -118,7 +118,7 @@ so a test can point it at a path that does not exist.
   Building it loads the model (seconds), so the composition root builds
   one finder and reuses it.
 - `find_personal_data(text, kinds)` calls `analyze` with only the Presidio
-  entities for the requested kinds and `score_threshold`, then maps back:
+  entities for the requested kinds and the score threshold, then maps back:
 
   | Presidio entity | FindingKind |
   | --- | --- |
@@ -129,14 +129,15 @@ so a test can point it at a path that does not exist.
   | `IP_ADDRESS` | `IP_ADDRESS` |
   | `PERSON` | `PERSON` |
 
-- **`score_threshold` defaults to 0.3, not the plan's 0.5.** Presidio's
+- **The score threshold is 0.3, not the plan's 0.5.** Presidio's
   pattern recognizers give weaker matches (phone numbers especially) scores
-  below 0.5; the strict rule takes them. The value is a constructor
-  argument and is checked against real text in Task 16.
+  below 0.5; the strict rule takes them. The value is a module constant,
+  `SCORE_THRESHOLD`, checked against real text in Task 16.
 - **Long texts.** spaCy refuses texts over the model's `max_length`
-  (1,000,000 characters by default; a constructor argument here, so tests
-  can make it small). The adapter analyzes such a text in overlapping
-  windows of at most `max_length` characters, each starting 1,000
+  (1,000,000 characters by default). The constructor takes a
+  `window_length` (default 1,000,000, so tests can make it small) and sets
+  spaCy's `max_length` to it. The adapter analyzes a longer text in
+  overlapping windows of at most `window_length` characters, each starting 1,000
   characters before the previous one ended, and shifts each window's
   offsets back to the whole text. An email or name cut by one window's
   edge is whole in the next; the duplicate Findings this produces overlap
@@ -179,8 +180,8 @@ Presidio:
 - prose with a name and an email gives `PERSON` and `EMAIL` with offsets
   that slice out exactly the name and the email;
 - the same text asked for `CODE_KINDS` gives no `PERSON`;
-- a text longer than `max_length` with an email near its end finds that
-  email at the right offset (a small `max_length` in the test, not a
+- a text longer than `window_length` with an email near its end finds that
+  email at the right offset (a small `window_length` in the test, not a
   megabyte string);
 - an email straddling a window edge is found whole, as one Finding.
 
@@ -197,4 +198,4 @@ Then all five checks (`make checks`).
   default cache already covers it.
 
 After approval, the plan's Task 4 is updated to match this spec
-(`score_threshold` 0.3, `max_length`, `SecretScanFailed`, the tests above).
+(`SCORE_THRESHOLD` 0.3, `window_length`, `SecretScanFailed`, the tests above).

@@ -158,3 +158,13 @@ def test_a_report_that_is_not_the_expected_json_fails_the_scan(tmp_path):
 
     with pytest.raises(SecretScanFailed):
         GitleaksSecretFinder(binary=str(fake_gitleaks)).find_secrets("text")
+
+
+def test_a_gitleaks_that_hangs_fails_the_scan(tmp_path):
+    hanging_gitleaks = tmp_path / "gitleaks"
+    hanging_gitleaks.write_text("#!/bin/sh\nexec sleep 10\n")
+    hanging_gitleaks.chmod(hanging_gitleaks.stat().st_mode | stat.S_IEXEC)
+    finder = GitleaksSecretFinder(binary=str(hanging_gitleaks), timeout_seconds=0.5)
+
+    with pytest.raises(SecretScanFailed):
+        finder.find_secrets("text")
