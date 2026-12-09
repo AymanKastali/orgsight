@@ -606,7 +606,7 @@ dev = [
 requires-dist = [
     { name = "en-core-web-lg", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" },
     { name = "presidio-analyzer", specifier = ">=2.2.366" },
-    { name = "spacy", specifier = ">=3.8.18" },
+    { name = "spacy", specifier = ">=3.8.18,<3.9" },
 ]
 
 [package.metadata.requires-dev]

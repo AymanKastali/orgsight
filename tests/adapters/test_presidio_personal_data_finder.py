@@ -5,28 +5,33 @@ from orgsight.ingestion.redaction import (
     FindingKind,
     merge_findings,
 )
+from tests.adapters.presidio_window import TEST_WINDOW_LENGTH
 
 EMAIL_ONLY = frozenset({FindingKind.EMAIL})
-SARAH = "I asked Sarah Connor about the deploy; her email is sarah@example.com."
+PROSE_WITH_A_NAME_AND_AN_EMAIL = (
+    "I asked Sarah Connor about the deploy; her email is sarah@example.com."
+)
 
 
 def kinds_and_spans(text: str, findings: list[Finding]) -> set[tuple[FindingKind, str]]:
-    return {(f.kind, text[f.start : f.end]) for f in merge_findings(findings)}
+    return {
+        (finding.kind, text[finding.start : finding.end]) for finding in merge_findings(findings)
+    }
 
 
 def test_a_name_and_an_email_in_prose_are_sliced_out_exactly(personal_data_finder):
-    findings = personal_data_finder.find_personal_data(SARAH, PROSE_KINDS)
+    findings = personal_data_finder.find_personal_data(PROSE_WITH_A_NAME_AND_AN_EMAIL, PROSE_KINDS)
 
-    assert kinds_and_spans(SARAH, findings) >= {
+    assert kinds_and_spans(PROSE_WITH_A_NAME_AND_AN_EMAIL, findings) >= {
         (FindingKind.PERSON, "Sarah Connor"),
         (FindingKind.EMAIL, "sarah@example.com"),
     }
 
 
 def test_names_are_not_reported_when_only_code_kinds_are_asked_for(personal_data_finder):
-    findings = personal_data_finder.find_personal_data(SARAH, CODE_KINDS)
+    findings = personal_data_finder.find_personal_data(PROSE_WITH_A_NAME_AND_AN_EMAIL, CODE_KINDS)
 
-    assert FindingKind.PERSON not in {f.kind for f in findings}
+    assert FindingKind.PERSON not in {finding.kind for finding in findings}
 
 
 def test_offsets_count_characters_not_bytes(personal_data_finder):
@@ -38,7 +43,7 @@ def test_offsets_count_characters_not_bytes(personal_data_finder):
 
 
 def test_an_email_near_the_end_of_a_text_longer_than_max_length_is_found(personal_data_finder):
-    text = "word " * 1_500 + "sarah@example.com"
+    text = "word " * TEST_WINDOW_LENGTH + "sarah@example.com"
 
     [finding] = personal_data_finder.find_personal_data(text, EMAIL_ONLY)
 
@@ -46,7 +51,8 @@ def test_an_email_near_the_end_of_a_text_longer_than_max_length_is_found(persona
 
 
 def test_an_email_cut_by_a_window_edge_is_found_whole(personal_data_finder):
-    text = "w" * 2_992 + " sarah@example.com " + "word " * 100  # the email spans offset 3,000
+    text = "w" * (TEST_WINDOW_LENGTH - 8) + " sarah@example.com " + "word " * 100
+    # The email starts 7 characters before the first window ends.
 
     findings = personal_data_finder.find_personal_data(text, EMAIL_ONLY)
 

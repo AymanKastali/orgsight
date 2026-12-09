@@ -7,7 +7,7 @@ recognizers find emails, phone numbers, cards, IBANs and IP addresses.
 from collections.abc import Iterator
 
 from presidio_analyzer import AnalyzerEngine
-from presidio_analyzer.nlp_engine import NlpEngineProvider
+from presidio_analyzer.nlp_engine import SpacyNlpEngine
 
 from orgsight.ingestion.redaction import Finding, FindingKind
 
@@ -15,7 +15,7 @@ LANGUAGE = "en"
 SPACY_MODEL = "en_core_web_lg"
 # Long enough that an email or a name cut by one window's edge is whole in the next.
 WINDOW_OVERLAP = 1_000
-KIND_OF_PRESIDIO_ENTITY = {
+FINDING_KIND_OF_PRESIDIO_LABEL = {
     "EMAIL_ADDRESS": FindingKind.EMAIL,
     "PHONE_NUMBER": FindingKind.PHONE,
     "CREDIT_CARD": FindingKind.CARD,
@@ -37,31 +37,33 @@ class PresidioPersonalDataFinder:
             raise ValueError(f"max_length must exceed the {WINDOW_OVERLAP}-character overlap")
         self._score_threshold = score_threshold
         self._max_length = max_length
-        self._analyzer = _analyzer_on_spacy_model()
+        self._analyzer = _analyzer_on_spacy_model(max_length)
 
     def find_personal_data(self, text: str, kinds: frozenset[FindingKind]) -> list[Finding]:
-        entities = [entity for entity, kind in KIND_OF_PRESIDIO_ENTITY.items() if kind in kinds]
-        # Presidio reads an empty entity list as "every entity".
-        if not text or not entities:
+        presidio_labels = [
+            label for label, kind in FINDING_KIND_OF_PRESIDIO_LABEL.items() if kind in kinds
+        ]
+        # Presidio reads an empty label list as "every label".
+        if not text or not presidio_labels:
             return []
         return [
             finding
             for start, end in _windows(len(text), self._max_length)
-            for finding in self._find_in_window(text[start:end], start, entities)
+            for finding in self._find_in_window(text[start:end], start, presidio_labels)
         ]
 
     def _find_in_window(
-        self, window_text: str, window_start: int, entities: list[str]
+        self, window_text: str, window_start: int, presidio_labels: list[str]
     ) -> list[Finding]:
         results = self._analyzer.analyze(
             text=window_text,
             language=LANGUAGE,
-            entities=entities,
+            entities=presidio_labels,
             score_threshold=self._score_threshold,
         )
         return [
             Finding(
-                KIND_OF_PRESIDIO_ENTITY[result.entity_type],
+                FINDING_KIND_OF_PRESIDIO_LABEL[result.entity_type],
                 window_start + result.start,
                 window_start + result.end,
             )
@@ -69,14 +71,12 @@ class PresidioPersonalDataFinder:
         ]
 
 
-def _analyzer_on_spacy_model() -> AnalyzerEngine:
-    provider = NlpEngineProvider(
-        nlp_configuration={
-            "nlp_engine_name": "spacy",
-            "models": [{"lang_code": LANGUAGE, "model_name": SPACY_MODEL}],
-        }
-    )
-    return AnalyzerEngine(nlp_engine=provider.create_engine(), supported_languages=[LANGUAGE])
+def _analyzer_on_spacy_model(max_length: int) -> AnalyzerEngine:
+    """spaCy refuses texts over its own max_length; it is set from ours so the two never differ."""
+    nlp_engine = SpacyNlpEngine(models=[{"lang_code": LANGUAGE, "model_name": SPACY_MODEL}])
+    nlp_engine.load()
+    nlp_engine.get_nlp(LANGUAGE).max_length = max_length
+    return AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=[LANGUAGE])
 
 
 def _windows(text_length: int, max_length: int) -> Iterator[tuple[int, int]]:

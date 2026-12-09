@@ -1,9 +1,10 @@
 import base64
+import stat
 
 import pytest
 
 from orgsight.adapters.gitleaks_secret_finder import GitleaksSecretFinder, SecretScanFailed
-from orgsight.ingestion.redaction import FindingKind, merge_findings
+from orgsight.ingestion.redaction import FindingKind, merge_findings, replace_findings
 
 # A gitleaks config that allows every match, as a repo or an environment could supply.
 ALLOW_EVERYTHING = """
@@ -39,7 +40,10 @@ def test_every_occurrence_of_a_found_token_is_reported():
 
     findings = GitleaksSecretFinder().find_secrets(text)
 
-    assert [text[f.start : f.end] for f in merge_findings(findings)] == [token, token]
+    assert [text[finding.start : finding.end] for finding in merge_findings(findings)] == [
+        token,
+        token,
+    ]
 
 
 def test_a_gitleaks_allow_comment_does_not_hide_a_token():
@@ -66,12 +70,12 @@ def test_an_encoded_copy_is_redacted_even_when_the_plain_token_is_also_present()
 
     findings = GitleaksSecretFinder().find_secrets(text)
 
-    assert {token, encoded_line} <= {text[f.start : f.end] for f in findings}
+    assert {token, encoded_line} <= {text[finding.start : finding.end] for finding in findings}
 
 
 def test_only_line_feeds_separate_lines_for_the_whole_line_fallback():
     encoded_line = a_line_holding_an_encoded_token(a_github_token())
-    text = f"a b\n{encoded_line}\n"
+    text = f"a\u2028b\n{encoded_line}\n"  # str.splitlines would split at \u2028; gitleaks does not
 
     [finding] = GitleaksSecretFinder().find_secrets(text)
 
@@ -108,3 +112,49 @@ def test_empty_text_gives_no_findings():
 def test_a_missing_binary_fails_the_scan():
     with pytest.raises(SecretScanFailed):
         GitleaksSecretFinder(binary="/nonexistent/gitleaks").find_secrets("text")
+
+
+def test_an_encoded_copy_on_the_same_line_as_the_plain_token_is_redacted():
+    token = a_github_token()
+    encoded_line = a_line_holding_an_encoded_token(token)
+    text = f"plain = '{token}' {encoded_line}\n"
+
+    redacted = replace_findings(text, GitleaksSecretFinder().find_secrets(text))
+
+    assert encoded_line.removeprefix("blob: ") not in redacted
+
+
+def test_a_gitleaks_config_given_inline_in_the_environment_cannot_allow_a_token(monkeypatch):
+    monkeypatch.setenv("GITLEAKS_CONFIG_TOML", ALLOW_EVERYTHING)
+
+    findings = GitleaksSecretFinder().find_secrets(f"t = '{a_github_token()}'\n")
+
+    assert findings != []
+
+
+def test_a_gitleaks_config_in_the_working_directory_cannot_allow_a_token(monkeypatch, tmp_path):
+    (tmp_path / ".gitleaks.toml").write_text(ALLOW_EVERYTHING)
+    monkeypatch.chdir(tmp_path)
+
+    findings = GitleaksSecretFinder().find_secrets(f"t = '{a_github_token()}'\n")
+
+    assert findings != []
+
+
+def test_text_that_cannot_be_encoded_as_utf8_fails_the_scan():
+    with pytest.raises(SecretScanFailed):
+        GitleaksSecretFinder().find_secrets("lone surrogate \ud800")
+
+
+def test_a_failing_gitleaks_fails_the_scan():
+    with pytest.raises(SecretScanFailed):
+        GitleaksSecretFinder(binary="false").find_secrets("text")
+
+
+def test_a_report_that_is_not_the_expected_json_fails_the_scan(tmp_path):
+    fake_gitleaks = tmp_path / "gitleaks"
+    fake_gitleaks.write_text("#!/bin/sh\necho '{}'\n")
+    fake_gitleaks.chmod(fake_gitleaks.stat().st_mode | stat.S_IEXEC)
+
+    with pytest.raises(SecretScanFailed):
+        GitleaksSecretFinder(binary=str(fake_gitleaks)).find_secrets("text")

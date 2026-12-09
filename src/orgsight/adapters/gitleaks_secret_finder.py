@@ -37,12 +37,17 @@ class SecretScanFailed(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class _Leak:
-    """One secret gitleaks reported, on lines numbered from 1."""
+class _ReportedSecret:
+    """One secret gitleaks reported, on lines numbered from 1.
+
+    `was_encoded`: gitleaks found it by decoding (base64, hex…), so `secret` is the decoded
+    text and the encoded copy on the reported lines does not contain it.
+    """
 
     secret: str
     first_line: int
     last_line: int
+    was_encoded: bool
 
     def __post_init__(self) -> None:
         if not (
@@ -50,8 +55,9 @@ class _Leak:
             and self.secret
             and isinstance(self.first_line, int)
             and isinstance(self.last_line, int)
+            and isinstance(self.was_encoded, bool)
         ):
-            raise ValueError(f"not a leak: {self.first_line}..{self.last_line}")
+            raise ValueError(f"not a reported secret: {self.first_line}..{self.last_line}")
 
 
 class GitleaksSecretFinder:
@@ -62,7 +68,9 @@ class GitleaksSecretFinder:
         scanned_text = _ScannedText(text)
         report = _run_gitleaks(self._binary, text)
         return [
-            finding for leak in _parse_report(report) for finding in scanned_text.findings_for(leak)
+            finding
+            for reported_secret in _parse_report(report)
+            for finding in scanned_text.findings_for(reported_secret)
         ]
 
 
@@ -77,13 +85,15 @@ def _run_gitleaks(binary: str, text: str) -> str:
                 [binary, *GITLEAKS_STDIN_SCAN],
                 input=text,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 check=False,
                 env=environment,
                 cwd=empty_directory,
             )
         except OSError as error:
             raise SecretScanFailed(f"could not start {binary}: {error}") from error
+        except UnicodeEncodeError as error:
+            raise SecretScanFailed(f"the text is not valid UTF-8: {error.reason}") from None
     if completed.returncode != 0:
         raise SecretScanFailed(
             f"gitleaks exited with {completed.returncode}: {completed.stderr.strip()}"
@@ -91,15 +101,27 @@ def _run_gitleaks(binary: str, text: str) -> str:
     return completed.stdout
 
 
-def _parse_report(report: str) -> list[_Leak]:
-    # The report itself is never quoted in the error: it holds the secrets.
+def _parse_report(report: str) -> list[_ReportedSecret]:
+    # Neither the message nor a chained exception may carry the report: it holds the secrets.
+    not_the_expected_json = SecretScanFailed(
+        "gitleaks printed a report that is not the expected JSON"
+    )
     try:
-        return [
-            _Leak(entry["Secret"], entry["StartLine"], entry["EndLine"])
-            for entry in json.loads(report)
-        ]
-    except (ValueError, TypeError, KeyError) as error:
-        raise SecretScanFailed("gitleaks printed a report that is not the expected JSON") from error
+        entries = json.loads(report)
+        if not isinstance(entries, list):
+            raise not_the_expected_json
+        return [_reported_secret(entry) for entry in entries]
+    except ValueError, TypeError, KeyError, AttributeError:
+        raise not_the_expected_json from None
+
+
+def _reported_secret(entry: dict) -> _ReportedSecret:
+    return _ReportedSecret(
+        secret=entry["Secret"],
+        first_line=entry["StartLine"],
+        last_line=entry["EndLine"],
+        was_encoded=any(tag.startswith("decoded:") for tag in entry["Tags"]),
+    )
 
 
 class _ScannedText:
@@ -112,14 +134,15 @@ class _ScannedText:
             accumulate((len(line) + 1 for line in text.split("\n")), initial=0)
         )
 
-    def findings_for(self, leak: _Leak) -> list[Finding]:
-        """Every occurrence of the secret, plus its reported lines whole when it is not on them.
-
-        gitleaks reports a base64-encoded secret by its decoded text, which is not on the line.
-        """
-        reported_lines = self._whole_lines(leak.first_line, leak.last_line)
-        occurrences = self._occurrences(leak.secret)
-        if any(_contains(reported_lines, occurrence) for occurrence in occurrences):
+    def findings_for(self, reported_secret: _ReportedSecret) -> list[Finding]:
+        """Every occurrence of the secret, plus its reported lines whole when the secret was
+        encoded there or, for any other reason, is not on them."""
+        reported_lines = self._whole_lines(reported_secret.first_line, reported_secret.last_line)
+        occurrences = self._occurrences(reported_secret.secret)
+        is_on_reported_lines = any(
+            reported_lines.contains(occurrence) for occurrence in occurrences
+        )
+        if is_on_reported_lines and not reported_secret.was_encoded:
             return occurrences
         return [*occurrences, reported_lines]
 
@@ -142,7 +165,3 @@ class _ScannedText:
         if start == end_before_line_feed:
             raise SecretScanFailed(f"gitleaks reported a secret on empty line {first_line}")
         return Finding(FindingKind.SECRET, start, end_before_line_feed)
-
-
-def _contains(outer: Finding, inner: Finding) -> bool:
-    return outer.start <= inner.start and inner.end <= outer.end

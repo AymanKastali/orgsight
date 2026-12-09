@@ -38,6 +38,9 @@ class Finding:
         if not 0 <= self.start < self.end:
             raise ValueError(f"not a span: {self.start}..{self.end}")
 
+    def contains(self, other: Finding) -> bool:
+        return self.start <= other.start and other.end <= self.end
+
 
 class SecretFinder(Protocol):
     def find_secrets(self, text: str) -> list[Finding]: ...
