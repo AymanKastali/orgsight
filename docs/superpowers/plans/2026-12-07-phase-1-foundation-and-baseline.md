@@ -221,7 +221,7 @@ Spec: `docs/superpowers/specs/2026-12-09-redaction-adapters-design.md`. Read it 
 - Consumes: `SecretFinder`, `PersonalDataFinder`, `Finding`, `FindingKind`, `PROSE_KINDS`, `CODE_KINDS`, `merge_findings` (Task 3, `orgsight.ingestion.redaction`).
 - Produces:
   - `GitleaksSecretFinder(binary: str = "gitleaks")` with `find_secrets(text: str) -> list[Finding]`, and `SecretScanFailed(Exception)`, both in `gitleaks_secret_finder.py`. Task 13's composition root builds one finder; nothing catches `SecretScanFailed`.
-  - `PresidioPersonalDataFinder(score_threshold: float = 0.3, max_length: int = 1_000_000)` with `find_personal_data(text: str, kinds: frozenset[FindingKind]) -> list[Finding]`. Building it loads the spaCy model, which takes seconds, so build one and reuse it.
+  - `PresidioPersonalDataFinder(window_length: int = 1_000_000)` (score threshold: module constant `SCORE_THRESHOLD = 0.3`) with `find_personal_data(text: str, kinds: frozenset[FindingKind]) -> list[Finding]`. Building it loads the spaCy model, which takes seconds, so build one and reuse it.
   - Both may return overlapping or duplicate Findings; `redact_document` merges them with `merge_findings`.
 
 **Review focus for this task.** These are inputs the spec implies but does not spell out; each has a test below.
@@ -338,15 +338,15 @@ Before relying on `ALLOW_EVERYTHING`, confirm it hides the token when passed to 
 
 #### Part B: Presidio
 
-- [ ] **Step 7: Explain** in chat, with no code: named-entity recognition. A spaCy model tags spans of text as PERSON, ORG and so on from context, the way a classifier labels rows. Presidio adds pattern recognizers (a regex plus a checksum, like a validator) for emails, cards and IBANs, and gives every match a confidence score. Backend analogy: a fuzzy match with a relevance score and a cutoff. `score_threshold` 0.3 is that cutoff, set low because the rule is strict.
+- [ ] **Step 7: Explain** in chat, with no code: named-entity recognition. A spaCy model tags spans of text as PERSON, ORG and so on from context, the way a classifier labels rows. Presidio adds pattern recognizers (a regex plus a checksum, like a validator) for emails, cards and IBANs, and gives every match a confidence score. Backend analogy: a fuzzy match with a relevance score and a cutoff. `SCORE_THRESHOLD` 0.3 is that cutoff, set low because the rule is strict.
 - [ ] **Step 8: Add dependencies.** First look up the current Presidio `AnalyzerEngine` / `NlpEngineProvider` API with Context7. Then run `uv add presidio-analyzer spacy`, and add the model wheel as a direct URL: `uv add "en_core_web_lg @ https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl"`. presidio-analyzer 2.2.366 and spaCy 3.8.18 were verified to lock on Python 3.14.2; take newer releases if they lock. Check: `uv run python -c "import en_core_web_lg"` succeeds.
 - [ ] **Step 9: Write the failing tests.** `tests/adapters/conftest.py` holds one session-scoped fixture, so the model loads once per test session:
 
 ```python
 @pytest.fixture(scope="session")
 def personal_data_finder() -> PresidioPersonalDataFinder:
-    # A small max_length keeps the long-text tests small; short texts fit in one window.
-    return PresidioPersonalDataFinder(max_length=3_000)
+    # A small window_length keeps the long-text tests small; short texts fit in one window.
+    return PresidioPersonalDataFinder(window_length=3_000)
 ```
 
 `tests/adapters/test_presidio_personal_data_finder.py`:
@@ -378,7 +378,7 @@ def test_offsets_count_characters_not_bytes(personal_data_finder):
 
     assert kinds_and_spans(text, findings) == {(FindingKind.EMAIL, "sarah@example.com")}
 
-def test_an_email_near_the_end_of_a_text_longer_than_max_length_is_found(personal_data_finder):
+def test_an_email_near_the_end_of_a_text_longer_than_window_length_is_found(personal_data_finder):
     text = "word " * 1_500 + "sarah@example.com"
 
     [finding] = personal_data_finder.find_personal_data(text, EMAIL_ONLY)
@@ -398,15 +398,15 @@ def test_empty_text_gives_no_findings(personal_data_finder):
 
 - [ ] **Step 10:** `uv run pytest tests/adapters/test_presidio_personal_data_finder.py -v` → FAIL (import error).
 - [ ] **Step 11: Implement `PresidioPersonalDataFinder`** in `src/orgsight/adapters/presidio_personal_data_finder.py`.
-  - `__init__` builds one `AnalyzerEngine` from `NlpEngineProvider` with the spaCy engine on `en_core_web_lg`, language `"en"`. It raises `ValueError` unless `max_length > WINDOW_OVERLAP` (`WINDOW_OVERLAP = 1_000`).
-  - `find_personal_data` returns `[]` for empty text without calling Presidio. Otherwise it calls `analyze(text=window, language="en", entities=[…], score_threshold=…)` per window, asking only for the entities of the requested kinds, and maps them back with one dict, from which the entity list is also derived: `EMAIL_ADDRESS→EMAIL`, `PHONE_NUMBER→PHONE`, `CREDIT_CARD→CARD`, `IBAN_CODE→IBAN`, `IP_ADDRESS→IP_ADDRESS`, `PERSON→PERSON`. Each result's offsets are shifted by its window's start.
+  - `__init__` builds one `AnalyzerEngine` from `NlpEngineProvider` with the spaCy engine on `en_core_web_lg`, language `"en"`. It raises `ValueError` unless `window_length > WINDOW_OVERLAP` (`WINDOW_OVERLAP = 1_000`).
+  - `find_personal_data` returns `[]` for empty text without calling Presidio. Otherwise it calls `analyze(text=window, language="en", entities=[…], score_threshold=SCORE_THRESHOLD)` per window, asking only for the entities of the requested kinds, and maps them back with one dict, from which the entity list is also derived: `EMAIL_ADDRESS→EMAIL`, `PHONE_NUMBER→PHONE`, `CREDIT_CARD→CARD`, `IBAN_CODE→IBAN`, `IP_ADDRESS→IP_ADDRESS`, `PERSON→PERSON`. Each result's offsets are shifted by its window's start.
   - Windows ignore line breaks, and a text is never skipped:
 
 ```python
-def windows(text_length: int, max_length: int) -> Iterator[tuple[int, int]]:
+def windows(text_length: int, window_length: int) -> Iterator[tuple[int, int]]:
     start = 0
     while True:
-        end = min(start + max_length, text_length)
+        end = min(start + window_length, text_length)
         yield start, end
         if end == text_length:
             return

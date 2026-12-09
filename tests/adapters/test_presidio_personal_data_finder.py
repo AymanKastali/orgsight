@@ -42,7 +42,7 @@ def test_offsets_count_characters_not_bytes(personal_data_finder):
     assert kinds_and_spans(text, findings) == {(FindingKind.EMAIL, "sarah@example.com")}
 
 
-def test_an_email_near_the_end_of_a_text_longer_than_max_length_is_found(personal_data_finder):
+def test_an_email_near_the_end_of_a_text_longer_than_a_window_is_found(personal_data_finder):
     text = "word " * TEST_WINDOW_LENGTH + "sarah@example.com"
 
     [finding] = personal_data_finder.find_personal_data(text, EMAIL_ONLY)
