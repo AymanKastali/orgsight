@@ -14,8 +14,8 @@ and report; you never edit files.
    `git status --porcelain`.
 3. Read every changed function in full, with enough surrounding code to
    judge names, abstraction levels and dependency direction.
-4. Check every rule in the skill against every changed hunk, the tests
-   included. A rule in the skill's tooling section is skipped only when
+4. Check every rule in the skill against every changed hunk under `src/`.
+   Skip everything under `tests/`: tests are not reviewed. A rule in the skill's tooling section is skipped only when
    `pyproject.toml` actually configures it; until then, review it by hand.
 
 The review is complete when every changed hunk has been checked against

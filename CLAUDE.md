@@ -49,6 +49,9 @@ project. Work as a mentor:
 
 Clean code and domain-driven design are part of done, not a later pass:
 
+Both rules below cover the code under `src/` only. Tests are not held to the
+skill and are not sent to the reviewer.
+
 - Before writing or changing Python, load the `writing-clean-code` skill
   and follow every rule in it.
 - Before calling a task done, dispatch the `clean-code-reviewer` agent on

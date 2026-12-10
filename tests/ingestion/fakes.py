@@ -1,5 +1,6 @@
 """In-memory fakes of the ingestion ports, shared by domain and interface tests."""
 
+from orgsight.ingestion.chunk import LineRange
 from orgsight.ingestion.redaction import Finding, FindingKind
 
 
@@ -41,3 +42,13 @@ class SubstringPersonalDataFinder:
             if kind in kinds
             for start, end in _occurrences(text, value)
         ]
+
+
+class FixedOutline:
+    """Reports the given section ranges for every file."""
+
+    def __init__(self, *ranges: LineRange) -> None:
+        self._ranges = list(ranges)
+
+    def section_ranges(self, path: str, text: str) -> list[LineRange]:  # noqa: ARG002
+        return self._ranges

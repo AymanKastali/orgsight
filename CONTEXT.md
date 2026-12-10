@@ -18,6 +18,7 @@ changes, rename it in the code too.
 | **Indexing job** | One unit of work on the Redis Stream, keyed by Source + item + version so reprocessing is idempotent. | task, message |
 | **Redaction** | Replacing secrets and personal data in a SourceDocument before it is chunked, embedded or sent to an LLM. | scrubbing, sanitizing |
 | **Finding** | One secret or piece of personal data located in a text, by kind and character span. Redaction replaces each with `[REDACTED:<kind>]`. | match, hit, detection |
+| **Outline** | The line ranges of a file's sections: its top-level functions and classes for code, its heading sections for Markdown. Chunking cuts code there. | AST, parse tree, definitions |
 | **Chunk** | A retrievable piece of a SourceDocument: a function or class for code, a comment thread for issues and PRs, a section for docs. | segment, split, passage |
 | **Context header** | A short Claude Haiku–written note prepended to a Chunk that situates it in its SourceDocument (contextual retrieval). | enrichment text, prefix |
 | **Summary** | A generated overview of a file, repo or service, indexed beside its Chunks for broad questions. | digest, abstract |
