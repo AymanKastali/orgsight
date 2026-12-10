@@ -1,6 +1,6 @@
 ---
 name: writing-clean-code
-description: Use when writing, changing, refactoring or reviewing Python code or tests in OrgSight.
+description: Use when writing, changing, refactoring or reviewing Python code under src/ in OrgSight. Not for tests.
 ---
 
 # Writing clean code in OrgSight
@@ -10,7 +10,8 @@ The rules from *Clean Code* (Martin), *Refactoring* (Fowler) and
 who knows Python but none of our libraries reads a function and understands
 what it does and why, without opening anything else.
 
-Every rule applies to every change. Tooling enforces the mechanical half
+Every rule applies to every change under `src/`. Tests are out of scope:
+they are not written to these rules and not reviewed against them. Tooling enforces the mechanical half
 (see the last section); the rest is judgment, and the `clean-code-reviewer`
 agent checks it.
 
@@ -90,15 +91,6 @@ agent checks it.
 - Build what the current task needs. Unused parameters, config knobs,
   abstract base classes with one implementation and "for later" hooks are
   removed. A Protocol at a port is not speculative: it is the boundary.
-
-## Tests
-
-- One behaviour per test, named for it:
-  `test_rerank_keeps_top_candidates_when_more_than_limit`.
-- Arrange, act, assert, in that order, separated by a blank line.
-- Test through public interfaces. Replace our own ports with in-memory
-  fakes; never mock an SDK directly, mock the adapter's port instead.
-- Fast, independent, repeatable: no network, no shared state, no sleeps.
 
 ## Smells to hunt (Fowler)
 
