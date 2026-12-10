@@ -29,7 +29,7 @@
 
 1. **A Connector fails halfway** (rate limit, network, permission). Expected: nothing already indexed for that repo and Source is deleted; "gone from GitHub" deletion only runs after a Connector finished listing a Source without error. Test in Task 10.
 2. **Overlapping or adjacent redaction findings** (gitleaks and Presidio both match the same span; an email inside a URL). Expected: one `[REDACTED:<kind>]` per merged span, never mangled text or leaked fragments. Test in Task 3.
-3. **A single definition or comment thread far larger than a Chunk should be** (a 2,000-line class, a 300-comment issue). Expected: split into consecutive Chunks of at most `MAX_CHUNK_CHARACTERS`, each still starting with the document heading. Test in Task 5.
+3. **A single definition, comment thread or line far larger than a Chunk should be** (a 2,000-line class, a 300-comment issue, a minified bundle on one line). Expected: split into consecutive Chunks of at most `MAX_CHUNK_CHARACTERS`, each still starting with the document heading, with no text dropped. Tests in Task 5.
 4. **The model cites an Evidence id that was not given, or cites nothing.** Expected: an unknown id raises `AnswerCitesUnknownEvidence`; an Answer with claims but no Citations scores 0 for Citation correctness. Tests in Tasks 11 and 14.
 5. **Re-running `index` with nothing changed.** Expected: zero Chunks embedded, zero stored, report shows every document skipped as unchanged. Test in Task 10.
 
@@ -422,53 +422,198 @@ def windows(text_length: int, window_length: int) -> Iterator[tuple[int, int]]:
 
 ### Task 5: Chunking
 
+Decided by [ADR 0006](../../adr/0006-source-aware-chunking-with-tree-sitter.md) and the phase spec's Indexing step 3. This task is pure domain code: no dependency is added, and the real outline (tree-sitter) arrives in Task 6 behind the `CodeOutline` port.
+
 **Files:**
-- Create: `src/orgsight/ingestion/chunk.py`, `src/orgsight/ingestion/chunking.py`, `tests/ingestion/test_chunking.py`
+- Create: `src/orgsight/ingestion/chunk.py`, `src/orgsight/ingestion/chunking.py`, `tests/ingestion/test_chunk.py`, `tests/ingestion/test_chunking.py`
+- Modify: `src/orgsight/ingestion/source_document.py` (`ReviewThread` rejects no comments), `tests/ingestion/test_source_document.py`, `tests/ingestion/builders.py`, `tests/ingestion/fakes.py`
 
 **Interfaces:**
-- Consumes: `SourceDocument`, `DocumentMetadata` (Task 2).
-- Produces:
-  - `LineRange(first: int, last: int)` (1-based, inclusive).
-  - `MAX_CHUNK_CHARACTERS = 6_000`.
-  - `Chunk(metadata: DocumentMetadata, position: int, text: str, line_range: LineRange | None, permalink: str)`. `text` always starts with `metadata.heading + "\n\n"`. Code Chunks' permalink is the file permalink plus `#L{first}-L{last}`; comment-group and thread Chunks use their first comment's permalink; the body Chunk uses the document permalink.
-  - Port `CodeOutline.definition_ranges(path: str, text: str) -> list[LineRange]`: top-level function/class ranges for code, heading-section ranges for Markdown, `[]` for anything else.
-  - `chunk_document(document: SourceDocument, code_outline: CodeOutline) -> list[Chunk]`, positions 0..n-1 in document order.
+- Consumes: `SourceDocument`, `DocumentMetadata`, `Source`, `Comment`, `ReviewThread` (Task 2). Documents arrive already redacted (Task 3).
+- Produces, in `chunk.py`:
+  - `LineRange(first: int, last: int)`: 1-based, inclusive; raises `ValueError` unless `1 <= first <= last`. `anchor` gives `L{first}-L{last}`.
+  - On `DocumentMetadata` (Task 2): code, and only code, names a file in its ref; `code_path` returns that path.
+  - `MAX_CHUNK_CHARACTERS = 6_000`, with a comment giving the reason: about 1,500 to 2,000 tokens of code, small next to the embedding model's window, and tuned on the Golden set in phase 2.
+  - `Chunk(metadata: DocumentMetadata, position: int, text: str, line_range: LineRange | None, permalink: str)`. Raises `ValueError` when `position < 0`, when `text` does not start with `metadata.chunk_opening` (the heading and a blank line, a property added to `DocumentMetadata`), or when a code Chunk lacks a `line_range` or any other Chunk has one. The length limit is the chunker's rule, not the Chunk's: Task 9 rebuilds Chunks from stored payloads, which must still load after the limit is tuned.
+- Produces, in `chunking.py`:
+  - Port `CodeOutline.section_ranges(path: str, text: str) -> list[LineRange]`: the line ranges of a file's sections (the **Outline**, added to CONTEXT.md): top-level functions and classes for code, heading sections for Markdown, `[]` for anything else. Ranges are in file order and do not overlap.
+  - `InvalidOutline(ValueError)`: raised by `chunk_document` when ranges overlap, are out of order or reach past the last line.
+  - `chunk_document(document: SourceDocument, code_outline: CodeOutline) -> list[Chunk]`, positions `0..n-1`.
 
-- [ ] **Step 1: Explain** chunking to the builder: the unit of retrieval, like choosing an index's key; too big drowns the match, too small loses meaning.
-- [ ] **Step 2: Write the failing tests** (fake `CodeOutline` returning fixed ranges):
+**Rules (Claude's calls, for the builder to check).**
+
+Every Chunk's `text` is `metadata.heading + "\n\n"` plus its content, and is at most `MAX_CHUNK_CHARACTERS` long, heading included.
+
+Code (`Source.CODE`, Markdown files included):
+
+- Lines are numbered the way GitHub numbers them: split only on `\n`; a final `\n` starts no extra line.
+- One Chunk per definition range, in file order. Then one **leftover** Chunk holding every line outside all ranges (imports, constants, module docstring), joined with `\n`. Its `line_range` runs from the first to the last leftover line. Blank lines at the edges of any code Chunk are left out of its text and its `line_range`, and a piece made only of blank lines gives no Chunk. A file with no definitions is therefore one Chunk; a blank file gives none.
+- Permalink: `metadata.permalink + f"#L{first}-L{last}"`.
+
+Issues and pull requests, in this order:
+
+1. **Body:** the body, with the document permalink. Always present, even when the body is empty, because the title in the heading is worth retrieving.
+2. **Review threads,** one Chunk each: the line `Review of {path}:`, the diff hunk, then the thread's comments.
+3. **Comments,** grouped in order: a group takes comments until the next one would pass the limit.
+
+A comment is rendered as `{author_login} commented:\n{text}`; parts of a Chunk are separated by a blank line. A thread or group Chunk's permalink is that of the first comment in it. `line_range` is `None` for all of these.
+
+Too large for one Chunk (shared by code and prose, one function):
+
+- A definition, leftover, body, thread or comment that does not fit is cut into consecutive Chunks at line boundaries. Code pieces carry their own `line_range`; pieces of one comment all carry that comment's permalink.
+- A single line longer than the room left (a minified bundle) is cut by characters; each piece keeps that line's number.
+- One shape serves both: a piece of text with where it came from (a line number or a permalink), packed greedily into Chunks.
+
+**Review focus for this task.** Each has a test below.
+
+1. **One definition or thread far larger than the limit** (a 2,000-line class, a 300-comment issue). Expected: consecutive Chunks, each within the limit and starting with the heading.
+2. **One line longer than the limit.** Expected: cut by characters, nothing dropped, no endless loop.
+3. **Line separators other than `\n`** (form feed, ` `). `str.splitlines()` would split there and shift every later line number away from GitHub's. Expected: `split("\n")`.
+4. **An outline that overlaps or runs past the file.** Expected: `InvalidOutline`, not duplicated or missing text.
+5. **An issue with an empty body and no comments.** Expected: one Chunk, the heading alone.
+
+- [ ] **Step 1: Branch.** From an up-to-date `main`: `git switch -c chunking`.
+
+- [ ] **Step 2: Explain** in chat, with no code: chunking. Retrieval returns Chunks, not documents, so the Chunk is the unit a question is matched against and the unit Claude later reads. Backend analogy: choosing what one row of an index covers. Each Chunk becomes one vector, and one vector can only say "this text is about X" once: a whole file averages many topics into a blur, a single line has no meaning on its own. So we cut where the author already cut: a function, a class, a review thread. The heading on every Chunk is the row's key written into the row, so a Chunk read alone still says where it came from.
+
+- [ ] **Step 3: Write the failing tests for the value objects.** In `tests/ingestion/test_chunk.py`:
 
 ```python
-def test_code_gets_one_chunk_per_definition_and_one_for_leftover_lines():
-    document = a_code_document(lines=10)
-    outline = FixedOutline([LineRange(3, 5), LineRange(7, 9)])
+def test_a_line_range_must_start_at_line_one_or_later():
+    with pytest.raises(ValueError):
+        LineRange(0, 3)
+
+def test_a_line_range_cannot_end_before_it_starts(): ...
+
+def test_a_chunk_must_start_with_its_document_heading():
+    metadata = a_code_metadata()
+
+    with pytest.raises(ValueError):
+        Chunk(metadata, 0, "x = 1", LineRange(1, 1), metadata.permalink)
+
+def test_a_chunk_position_cannot_be_negative(): ...
+```
+
+In `tests/ingestion/test_source_document.py`:
+
+```python
+def test_a_review_thread_needs_at_least_one_comment():
+    with pytest.raises(ValueError):
+        ReviewThread("src/app.py", "+ x = 1", ())
+```
+
+- [ ] **Step 4:** Run `uv run pytest tests/ingestion/test_chunk.py tests/ingestion/test_source_document.py` → FAIL (no `chunk` module; the thread is accepted). Implement `chunk.py` and the `ReviewThread` check. Run → PASS.
+
+- [ ] **Step 5: Add the test helpers.**
+  - `tests/ingestion/fakes.py`: `FixedOutline(*ranges: LineRange)` implementing `CodeOutline`, returning the ranges for any path.
+  - `tests/ingestion/builders.py`: `numbered_lines(count: int) -> str` giving `"line 1\nline 2\n…"`; `a_comment` gains `comment_id: int = 1` used in its permalink; `a_pull_request_document(body, comments, review_threads)`.
+
+- [ ] **Step 6: Write the failing tests for code.** In `tests/ingestion/test_chunking.py`:
+
+```python
+def test_code_gets_one_chunk_per_definition_then_one_for_the_leftover_lines():
+    document = a_code_document(numbered_lines(10))
+    outline = FixedOutline(LineRange(3, 5), LineRange(7, 9))
 
     chunks = chunk_document(document, outline)
 
-    assert [c.line_range for c in chunks] == [LineRange(3, 5), LineRange(7, 9), LineRange(1, 10)]
-    assert "line 6" in chunks[2].text and "line 4" not in chunks[2].text
+    assert [chunk.line_range for chunk in chunks] == [
+        LineRange(3, 5),
+        LineRange(7, 9),
+        LineRange(1, 10),
+    ]
+    assert [chunk.position for chunk in chunks] == [0, 1, 2]
+
+def test_the_leftover_chunk_holds_only_lines_outside_every_definition():
+    # same document: chunks[2].text ends with "line 1\nline 2\nline 6\nline 10"
 
 def test_every_chunk_starts_with_the_document_heading(): ...
 
-def test_definition_longer_than_the_limit_splits_on_line_boundaries():
-    chunks = chunk_document(a_code_document_with_one_class(characters=15_000), outline)
+def test_a_code_chunk_permalink_points_at_its_lines():
+    assert chunks[0].permalink == document.metadata.permalink + "#L3-L5"
 
-    assert len(chunks) == 3
-    assert all(len(c.text) <= MAX_CHUNK_CHARACTERS for c in chunks)
+def test_a_file_without_definitions_is_one_chunk(): ...
 
-def test_issue_chunks_are_body_then_review_threads_then_grouped_comments(): ...
+def test_blank_leftover_lines_give_no_chunk():
+    document = a_code_document("def f():\n    pass\n\n")
+    # FixedOutline(LineRange(1, 2)) → exactly one Chunk
 
-def test_comments_are_grouped_until_the_limit(): ...
+def test_a_blank_file_gives_no_chunks(): ...
 
-def test_code_permalink_points_at_the_chunk_lines():
-    assert chunks[0].permalink.endswith("#L3-L5")
+def test_a_definition_longer_than_the_limit_splits_at_line_boundaries():
+    document = a_code_document(numbered_lines(2_000))  # about 19,000 characters
+    outline = FixedOutline(LineRange(1, 2_000))
+
+    chunks = chunk_document(document, outline)
+
+    assert all(len(chunk.text) <= MAX_CHUNK_CHARACTERS for chunk in chunks)
+    assert chunks[0].line_range.first == 1 and chunks[-1].line_range.last == 2_000
+    # consecutive: each Chunk starts on the line after the previous one ended
+    # nothing lost: every "line N" appears in exactly one Chunk
+
+def test_a_line_longer_than_the_limit_is_cut_by_characters():
+    document = a_code_document("x" * 15_000)
+
+    chunks = chunk_document(document, FixedOutline())
+
+    assert all(len(chunk.text) <= MAX_CHUNK_CHARACTERS for chunk in chunks)
+    assert sum(chunk.text.count("x") for chunk in chunks) == 15_000
+    assert {chunk.line_range for chunk in chunks} == {LineRange(1, 1)}
+
+def test_only_line_feeds_start_a_new_line():
+    document = a_code_document("a\x0cb c\ndef f(): pass\n")
+    # FixedOutline(LineRange(2, 2)) → chunks[0].text ends with "def f(): pass"
+
+def test_overlapping_section_ranges_are_rejected():
+    with pytest.raises(InvalidOutline):
+        chunk_document(a_code_document(numbered_lines(10)), FixedOutline(LineRange(1, 5), LineRange(4, 8)))
+
+def test_a_definition_range_past_the_last_line_is_rejected(): ...
 ```
 
-The leftover Chunk holds every line not inside a definition (its `line_range` spans first to last such line); it is omitted when those lines are blank. Its position is after the definitions. A file with no definitions is one Chunk.
+- [ ] **Step 7:** Run `uv run pytest tests/ingestion/test_chunking.py` → FAIL (no `chunking` module). Implement the code half of `chunk_document`. Run → PASS.
 
-- [ ] **Step 3:** Run → FAIL.
-- [ ] **Step 4:** Implement `chunk_document`, dispatching on `metadata.source`; the size split is one function shared by code and comment grouping.
-- [ ] **Step 5:** Run → PASS.
-- [ ] **Step 6: Commit** (after the builder says so): `feat(ingestion): split SourceDocuments into source-aware Chunks`.
+- [ ] **Step 8: Write the failing tests for issues and pull requests:**
+
+```python
+def test_an_issue_is_its_body_then_its_comments_in_one_group():
+    document = an_issue_document("It crashes.", (a_comment("Same here."), a_comment("Fixed in #2.")))
+
+    body, comments = chunk_document(document, FixedOutline())
+
+    assert body.text == f"{document.metadata.heading}\n\nIt crashes."
+    assert body.permalink == document.metadata.permalink
+    assert "octocat commented:\nSame here.\n\noctocat commented:\nFixed in #2." in comments.text
+    assert body.line_range is None and comments.line_range is None
+
+def test_an_issue_with_an_empty_body_and_no_comments_is_one_chunk_of_its_heading(): ...
+
+def test_a_pull_request_is_body_then_review_threads_then_comments():
+    # one thread, one comment → 3 Chunks; chunks[1].text contains
+    # "Review of src/app.py", the diff hunk and the thread's comment
+
+def test_a_thread_or_group_chunk_links_to_its_first_comment():
+    # comments with comment_id 7 and 8 → the group's permalink ends "#issuecomment-7"
+
+def test_comments_are_grouped_until_the_limit():
+    comments = tuple(a_comment("word " * 500, comment_id=n) for n in range(5))  # 2,500 characters each
+    # → body + 3 groups (2, 2, 1 comments); every Chunk within the limit;
+    #   the groups' permalinks end "#issuecomment-0", "-2", "-4"
+
+def test_a_comment_longer_than_the_limit_splits_and_keeps_its_permalink(): ...
+
+def test_a_body_longer_than_the_limit_splits_into_consecutive_chunks(): ...
+```
+
+- [ ] **Step 9:** Run → FAIL. Implement the issue and pull request half, reusing the packing function from Step 7. Run → PASS.
+
+- [ ] **Step 10: Refactor and check.** `chunk_document` dispatches on `metadata.source`; code and prose each read top-down; the packing function has one copy. Then `make checks` → all five pass.
+
+- [ ] **Step 11: Clean-code review.** Dispatch the `clean-code-reviewer` agent on the diff. Fix each finding or tell the builder why it is wrong. `make checks` again.
+
+- [ ] **Step 12: Observe.** In `uv run python`, chunk this repo's `src/orgsight/ingestion/redaction.py` with a `FixedOutline` of three ranges typed by hand, and print each Chunk's position, line range, length and first two lines. Look at: the heading on every Chunk; what ended up in the leftover Chunk (imports and constants, which no question will match well alone); how uneven the lengths are. That unevenness is what phase 2 tunes against the Golden set. The real outline replaces the hand-typed ranges in Task 6.
+
+- [ ] **Step 13: Commit** (after the builder says so): `feat(ingestion): split SourceDocuments into source-aware Chunks`.
 
 ---
 
@@ -486,7 +631,7 @@ The leftover Chunk holds every line not inside a definition (its `line_range` sp
 
 ```python
 def test_python_returns_top_level_function_and_class_ranges():
-    ranges = TreeSitterCodeOutline().definition_ranges("m.py", read_fixture("sample.py"))
+    ranges = TreeSitterCodeOutline().section_ranges("m.py", read_fixture("sample.py"))
 
     assert ranges == [LineRange(4, 6), LineRange(9, 15)]
 ```
@@ -603,6 +748,7 @@ def test_a_question_is_nearer_its_answer_than_an_unrelated_text(): ...
 ```
 
 - [ ] **Step 3:** Run `uv run pytest -m integration tests/adapters/test_ollama_embedder.py` → FAIL; implement; → PASS.
+  Before implementing, check in Ollama's docs how it treats a text longer than the model's context window. A Chunk of `MAX_CHUNK_CHARACTERS` (Task 5) must be embedded whole or fail loudly, never be cut silently; add an integration test that pins this.
 - [ ] **Step 4: Observe:** print the cosine similarity of the question to each text in the second test; the builder sees the numbers.
 - [ ] **Step 5:** `uv add qdrant-client`. Write the failing tests against `QdrantClient(":memory:")` with 4-dimensional vectors:
 

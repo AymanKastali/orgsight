@@ -6,6 +6,7 @@ from orgsight.ingestion.source_document import (
     InvalidRepo,
     InvalidSourceDocumentRef,
     Repo,
+    ReviewThread,
     SourceDocumentRef,
 )
 from tests.ingestion.builders import REPO, a_code_metadata, an_issue_metadata
@@ -63,3 +64,28 @@ def test_heading_of_code_is_its_repo_and_path():
 def test_metadata_rejects_an_empty_version():
     with pytest.raises(ValueError, match="version"):
         dataclasses.replace(an_issue_metadata(), version="")
+
+
+def test_a_review_thread_needs_at_least_one_comment():
+    with pytest.raises(ValueError, match="comment"):
+        ReviewThread("src/app.py", "+ x = 1", ())
+
+
+def test_a_chunk_opens_with_the_heading_and_a_blank_line():
+    metadata = a_code_metadata(path="src/app.py")
+
+    assert metadata.chunk_opening == "pallets/markupsafe:src/app.py\n\n"
+
+
+def test_code_metadata_must_name_a_file():
+    with pytest.raises(ValueError, match="file"):
+        dataclasses.replace(a_code_metadata(), ref=SourceDocumentRef(REPO, number=1))
+
+
+def test_only_code_metadata_names_a_file():
+    with pytest.raises(ValueError, match="file"):
+        dataclasses.replace(an_issue_metadata(), ref=SourceDocumentRef(REPO, path="src/app.py"))
+
+
+def test_code_metadata_gives_the_path_of_its_file():
+    assert a_code_metadata(path="src/app.py").code_path == "src/app.py"

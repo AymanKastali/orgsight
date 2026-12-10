@@ -1,5 +1,6 @@
 """Builders for ingestion test data, shared by the test modules that need a SourceDocument."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from orgsight.ingestion.source_document import (
@@ -58,9 +59,33 @@ def an_issue_document(
     return SourceDocument(an_issue_metadata(title=title), body, comments)
 
 
-def a_comment(text: str, author_login: str = "octocat") -> Comment:
-    return Comment(author_login, text, f"https://github.com/{REPO}/issues/1#issuecomment-1")
+def a_pull_request_document(
+    body: str = "Body",
+    comments: tuple[Comment, ...] = (),
+    review_threads: tuple[ReviewThread, ...] = (),
+) -> SourceDocument:
+    metadata = replace(
+        an_issue_metadata(),
+        source=Source.PULL_REQUEST,
+        permalink=f"https://github.com/{REPO}/pull/1",
+    )
+    return SourceDocument(metadata, body, comments, review_threads)
+
+
+def a_comment(text: str, author_login: str = "octocat", comment_id: int = 1) -> Comment:
+    return Comment(
+        author_login, text, f"https://github.com/{REPO}/issues/1#issuecomment-{comment_id}"
+    )
 
 
 def a_review_thread(diff_hunk: str, *comment_texts: str) -> ReviewThread:
-    return ReviewThread("src/app.py", diff_hunk, tuple(a_comment(text) for text in comment_texts))
+    comments = tuple(
+        a_comment(text, comment_id=comment_id)
+        for comment_id, text in enumerate(comment_texts, start=1)
+    )
+    return ReviewThread("src/app.py", diff_hunk, comments)
+
+
+def numbered_lines(count: int) -> str:
+    """`line 1` to `line <count>`, each on its own line."""
+    return "".join(f"line {number}\n" for number in range(1, count + 1))

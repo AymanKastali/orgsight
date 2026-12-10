@@ -92,6 +92,8 @@ class DocumentMetadata:
     def __post_init__(self) -> None:
         if not self.version:
             raise ValueError(f"{self.ref} has an empty version")
+        if (self.source is Source.CODE) != (self.ref.path is not None):
+            raise ValueError(f"{self.ref} as {self.source}: code, and only code, names a file")
 
     @property
     def heading(self) -> str:
@@ -99,6 +101,18 @@ class DocumentMetadata:
         if self.source is Source.CODE:
             return str(self.ref)
         return f"{self.ref} {self.title}"
+
+    @property
+    def chunk_opening(self) -> str:
+        """What every Chunk's text begins with: the heading, then a blank line."""
+        return f"{self.heading}\n\n"
+
+    @property
+    def code_path(self) -> str:
+        """The path of the file a code document holds."""
+        if self.ref.path is None:
+            raise ValueError(f"{self.ref} is not code")
+        return self.ref.path
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +129,10 @@ class ReviewThread:
     path: str
     diff_hunk: str
     comments: tuple[Comment, ...]
+
+    def __post_init__(self) -> None:
+        if not self.comments:
+            raise ValueError(f"a review thread on {self.path} has no comment")
 
 
 @dataclass(frozen=True, slots=True)
