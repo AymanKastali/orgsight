@@ -85,7 +85,7 @@ of truth and this column is deleted.
 | Sync | Webhooks + reconciliation | — | [0003](adr/0003-webhook-sync-with-reconciliation.md) |
 | Indexing jobs | Redis Streams, `redis` | Redis 8.12.1, redis-py 8.2.0 | [0004](adr/0004-redis-streams-for-indexing-jobs.md) |
 | Redaction | gitleaks, Presidio | 8.30.1, 2.2.366 | [0005](adr/0005-redaction-with-gitleaks-and-presidio.md) |
-| Chunking | `tree-sitter`, `tree-sitter-language-pack`, `markdown-it-py` | 0.27.0, 2.0.0, 4.3.0 | [0006](adr/0006-source-aware-chunking-with-tree-sitter.md) |
+| Chunking | `tree-sitter` with the official grammar wheels `tree-sitter-python`, `tree-sitter-go`, `tree-sitter-javascript`, `tree-sitter-typescript`; `markdown-it-py` | 0.27.0; 0.25.0, 0.25.0, 0.25.0, 0.23.2; 4.3.0 | [0006](adr/0006-source-aware-chunking-with-tree-sitter.md) |
 | Embeddings | Ollama serving `qwen3-embedding:4b`, `ollama` client | 0.40.21, 0.6.5 | [0021](adr/0021-local-embeddings-with-qwen3-and-ollama.md) |
 | Vector and sparse search | Qdrant, `qdrant-client` | 1.20.3, 1.20.0 | [0008](adr/0008-qdrant-for-hybrid-search.md) |
 | Rerank | Cohere Rerank, `cohere` | 7.3.2 | [0009](adr/0009-cohere-rerank.md) |
