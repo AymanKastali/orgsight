@@ -6,7 +6,7 @@
 
 **Architecture:** One Python package, `orgsight`, with three domain packages (`ingestion`, `answering`, `evaluation`) that declare ports as `typing.Protocol`, one `adapters` package that implements them with SDKs, and `interfaces` holding the Typer CLI and the composition root. Qdrant and Ollama run from `compose.yaml`. Indexing is synchronous.
 
-**Tech Stack:** Python 3.14, uv, ruff, ty, pytest, import-linter, githubkit, gitleaks (binary), Presidio + spaCy `en_core_web_lg`, tree-sitter + tree-sitter-language-pack, markdown-it-py, Ollama serving `qwen3-embedding:4b`, qdrant-client, anthropic, Typer, pydantic-settings, PyYAML.
+**Tech Stack:** Python 3.14, uv, ruff, ty, pytest, import-linter, githubkit, gitleaks (binary), Presidio + spaCy `en_core_web_lg`, tree-sitter + the official grammar wheels (`tree-sitter-python`, `-go`, `-javascript`, `-typescript`), markdown-it-py, Ollama serving `qwen3-embedding:4b`, qdrant-client, anthropic, Typer, pydantic-settings, PyYAML.
 
 **Spec:** `docs/superpowers/specs/2026-12-07-phase-1-foundation-and-baseline.md`. Read it, `CONTEXT.md` and `.claude/skills/writing-clean-code/SKILL.md` before any task.
 
@@ -47,8 +47,8 @@ src/orgsight/
     connector.py         Connector port, ReadableRepos port
     redaction.py         FindingKind, Finding, SecretFinder/PersonalDataFinder
                          ports, redact_document, RedactionCounts
-    chunk.py             LineRange, Chunk, MAX_CHUNK_CHARACTERS
-    chunking.py          CodeOutline port, chunk_document
+    chunk.py             LineRange, file_lines, Chunk
+    chunking.py          CodeOutline port, chunk_document, MAX_CHUNK_CHARACTERS
     embedding.py         Embedder port, Embeddings
     chunk_index.py       ChunkIndex port, IndexedChunk
     indexing.py          Indexer, IndexReport, SourceReport
@@ -67,7 +67,8 @@ src/orgsight/
     report.py            render_summary, render_delta, render_baseline_markdown
   adapters/
     gitleaks_secret_finder.py, presidio_personal_data_finder.py,
-    tree_sitter_code_outline.py, github_client.py, github_code_connector.py,
+    tree_sitter_code_outline.py, markdown_heading_outline.py,
+    code_outline_by_file_type.py, github_client.py, github_code_connector.py,
     github_issue_connector.py, github_pull_request_connector.py,
     github_readable_repos.py, ollama_embedder.py, qdrant_chunk_index.py,
     anthropic_answer_writer.py, anthropic_answer_judge.py,
@@ -96,7 +97,7 @@ tests/  mirrors src/orgsight/; fixtures in tests/fixtures/
 - [ ] **Step 4: Configure tooling in `pyproject.toml`.**
   - ruff: `select = ["E","W","F","I","N","B","UP","SIM","RET","ARG","ERA","FBT","C90","PL","T20"]`, `mccabe.max-complexity = 8`, `pylint.max-args = 4`, `max-branches = 8`, `max-statements = 25`; per-file ignore `PLR2004` in `tests/**`.
   - pytest: `testpaths = ["tests"]`, marker `integration: needs a running Ollama or the Anthropic API`, `addopts = "-m 'not integration'"`.
-  - import-linter, two contracts: (a) *layers* `orgsight.interfaces` > `orgsight.adapters` > (`orgsight.ingestion` | `orgsight.answering` | `orgsight.evaluation`); (b) *forbidden*: the three domain packages may not import `githubkit`, `anthropic`, `ollama`, `qdrant_client`, `presidio_analyzer`, `spacy`, `tree_sitter`, `tree_sitter_language_pack`, `markdown_it`, `yaml`, `typer`, `pydantic_settings`. `evaluation` may import `answering` and `ingestion`; `answering` may import `ingestion`; not the reverse (add an *independence/layers* contract for that order).
+  - import-linter, two contracts: (a) *layers* `orgsight.interfaces` > `orgsight.adapters` > (`orgsight.ingestion` | `orgsight.answering` | `orgsight.evaluation`); (b) *forbidden*: the three domain packages may not import `githubkit`, `anthropic`, `ollama`, `qdrant_client`, `presidio_analyzer`, `spacy`, `tree_sitter`, `tree_sitter_python`, `tree_sitter_go`, `tree_sitter_javascript`, `tree_sitter_typescript` (Task 6 replaced `tree_sitter_language_pack`), `markdown_it`, `yaml`, `typer`, `pydantic_settings`. `evaluation` may import `answering` and `ingestion`; `answering` may import `ingestion`; not the reverse (add an *independence/layers* contract for that order).
 - [ ] **Step 5: Write the smoke test** `tests/test_package.py::test_package_imports` asserting `import orgsight` succeeds. Run `uv run pytest` → PASS.
 - [ ] **Step 6: Write `compose.yaml`.** Services `qdrant` (`qdrant/qdrant:v1.20.3`, port 6333, named volume) and `ollama` (`ollama/ollama:0.40.21`, port 11434, named volume). `compose.gpu.yaml` adds only the NVIDIA device reservation to `ollama`, so `docker compose up` works without the toolkit and `docker compose -f compose.yaml -f compose.gpu.yaml up` uses the GPU.
 - [ ] **Step 7: Start and pull the model.** `docker compose -f compose.yaml -f compose.gpu.yaml up -d`, then `docker compose exec ollama ollama pull qwen3-embedding:4b`. Check: `curl localhost:6333/readyz` → ready; `docker compose exec ollama ollama ps` after one embed shows `100% GPU`.
@@ -617,29 +618,380 @@ def test_a_body_longer_than_the_limit_splits_into_consecutive_chunks(): ...
 
 ---
 
-### Task 6: tree-sitter and Markdown outline adapter
+### Task 6: Outline adapters (tree-sitter and Markdown headings)
+
+Spec: `docs/superpowers/specs/2026-12-10-code-outline-adapters-design.md`. Read it first; it gives the reason for every rule below. Every sample and expected range in this task was run against the real parsers on Python 3.14.
 
 **Files:**
-- Create: `src/orgsight/adapters/tree_sitter_code_outline.py`, `tests/adapters/test_tree_sitter_code_outline.py`, `tests/fixtures/outline/` (one small sample per language)
+- Create: `src/orgsight/adapters/tree_sitter_code_outline.py`, `src/orgsight/adapters/markdown_heading_outline.py`, `src/orgsight/adapters/code_outline_by_file_type.py`, `tests/adapters/outline_samples.py`, `tests/adapters/test_tree_sitter_code_outline.py`, `tests/adapters/test_markdown_heading_outline.py`, `tests/adapters/test_code_outline_by_file_type.py`
+- Modify: `src/orgsight/ingestion/chunk.py`, `src/orgsight/ingestion/chunking.py`, `tests/ingestion/test_chunk.py`, `pyproject.toml`, `uv.lock`, `docs/architecture.md` (Chunking row of the stack table)
 
 **Interfaces:**
-- Consumes: `CodeOutline`, `LineRange` (Task 5).
-- Produces: `TreeSitterCodeOutline()` implementing `CodeOutline` for `.py`, `.go`, `.js`, `.jsx`, `.ts`, `.tsx` (tree-sitter-language-pack) and `.md` (markdown-it-py, sections split at `#` and `##` headings). YAML and Dockerfile return `[]`.
+- Consumes: `CodeOutline`, `chunk_document`, `InvalidOutline` (Task 5, `orgsight.ingestion.chunking`); `LineRange` (`orgsight.ingestion.chunk`).
+- Produces, in the domain (`chunk.py`):
+  - `file_lines(text: str) -> list[str]`: the lines of a file as GitHub numbers them. Only a line feed starts a new line, and the line feed that ends the file starts none. `LINE_SEPARATOR` moves here with it; `chunking.py` imports both and `_numbered_lines` calls `file_lines`.
+- Produces, in the adapters (all three implement `CodeOutline`; none takes a setting):
+  - `TreeSitterCodeOutline()`: sections of `.py`, `.go`, `.js`, `.jsx`, `.ts`, `.tsx`; `[]` for any other path. Builds its parsers once, in the constructor.
+  - `MarkdownHeadingOutline()`: sections of a Markdown text, cut at top-level `#` and `##` headings. It does not look at the path.
+  - `CodeOutlineByFileType(code: CodeOutline, markdown: CodeOutline)`: sends a path ending in `.md` to `markdown`, every other path to `code`. Task 13's composition root builds `CodeOutlineByFileType(TreeSitterCodeOutline(), MarkdownHeadingOutline())`.
+  - File extensions are matched without regard to case, in both adapters that read them.
 
-- [ ] **Step 1:** `uv add tree-sitter tree-sitter-language-pack markdown-it-py`.
-- [ ] **Step 2: Write the failing tests**, one per language family:
+**Review focus for this task.** Inputs the spec implies but does not spell out; each has a test below.
+
+1. **A comment at the end of a code line, directly above a definition** (`x = 1  # note`). Expected: not part of the section; only comment-only lines are.
+2. **A comment between two definitions with no blank line.** Expected: it belongs to the definition below, and the two sections do not overlap.
+3. **An empty file, and a file with no final line feed.** Expected: `[]`; and the last section ends on the last line.
+4. **A Markdown file that ends in blank lines.** Expected: the last section ends at the last line the domain counts, never one past it.
+5. **A `.md` file with `\r\n` line endings.** Expected: the same ranges as its `\n` twin.
+
+- [ ] **Step 1: Branch.** From an up-to-date `main`: `git switch -c outline-adapters`.
+- [ ] **Step 2: Explain** (to the builder, in chat, no code). One concept: a parser turns a file into a syntax tree, and the tree's top level is where the author already cut the file. The outline reads only that level. Backend picture: splitting a SQL dump at statement boundaries instead of every N bytes. tree-sitter is used because one library gives the same tree shape for every language and still returns a tree when the file has a syntax error.
+
+#### Part A: one owner for the line-numbering rule (domain)
+
+- [ ] **Step 3: Write the failing tests** in `tests/ingestion/test_chunk.py`:
 
 ```python
-def test_python_returns_top_level_function_and_class_ranges():
-    ranges = TreeSitterCodeOutline().section_ranges("m.py", read_fixture("sample.py"))
+def test_file_lines_splits_at_line_feeds():
+    assert file_lines("a\nb\n") == ["a", "b"]
 
-    assert ranges == [LineRange(4, 6), LineRange(9, 15)]
+def test_the_line_feed_that_ends_the_file_starts_no_line():
+    assert file_lines("a\n") == ["a"]
+    assert file_lines("a\n\n") == ["a", ""]
+
+def test_only_a_line_feed_starts_a_new_line():
+    assert file_lines("a\x0cb c\r\n") == ["a\x0cb c\r"]
+
+def test_an_empty_file_has_no_lines():
+    assert file_lines("") == []
 ```
 
-Same shape for Go (`func`, `type`), TypeScript (`function`, `class`, exported `const` arrow functions), Markdown (heading sections), and `test_yaml_has_no_definitions`. Decorators belong to their definition's range.
+- [ ] **Step 4:** `uv run pytest tests/ingestion/test_chunk.py` → FAIL (cannot import `file_lines`).
+- [ ] **Step 5: Implement `file_lines`** in `chunk.py` by moving the rule out of `_numbered_lines`, with its docstring's reason (`str.splitlines` splits at more characters than GitHub does). `_numbered_lines` keeps only the numbering.
+- [ ] **Step 6:** `uv run pytest tests/ingestion` → PASS, including every existing chunking test.
+- [ ] **Step 7: Commit** (after the builder says so): `refactor(ingestion): give the line-numbering rule one public owner`.
 
-- [ ] **Step 3:** Run → FAIL. **Step 4:** Implement. **Step 5:** Run → PASS.
-- [ ] **Step 6: Commit** (after the builder says so): `feat(adapters): outline code with tree-sitter and Markdown by heading`.
+#### Part B: `TreeSitterCodeOutline`
+
+- [ ] **Step 8: Dependencies.** `uv add tree-sitter tree-sitter-python tree-sitter-go tree-sitter-javascript tree-sitter-typescript markdown-it-py`. Expected in `uv.lock`: `tree-sitter` 0.27.0, `tree-sitter-python` 0.25.0, `tree-sitter-go` 0.25.0, `tree-sitter-javascript` 0.25.0, `tree-sitter-typescript` 0.23.2, `markdown-it-py` 4.3.0, or newer if released since. `tree-sitter-language-pack` is not added: its 2.1.0 release downloads grammars at run time.
+- [ ] **Step 9: Import contract.** In `pyproject.toml`, contract "The domain imports no SDK": remove `tree_sitter_language_pack`; add `tree_sitter_python`, `tree_sitter_go`, `tree_sitter_javascript`, `tree_sitter_typescript`. `uv run lint-imports` → both contracts kept.
+- [ ] **Step 10: Write the samples** in `tests/adapters/outline_samples.py`. They are strings, not files, so ruff cannot reformat them and move their lines. The comment beside each line is its line number.
+
+```python
+PYTHON = (
+    "import os\n"  # 1
+    "\n"
+    "# Retries because the API is flaky.\n"  # 3
+    "@retry\n"
+    "def fetch():\n"
+    "    return 1\n"  # 6
+    "\n"
+    "\n"
+    "class Client:\n"  # 9
+    "    def get(self):\n"
+    "        return fetch()\n"  # 11
+    "\n"
+    "\n"
+    "async def later():\n"  # 14
+    "    return 2\n"  # 15
+    "\n"
+    'if __name__ == "__main__":\n'
+    "    fetch()\n"  # 18
+)
+PYTHON_SECTIONS = [LineRange(3, 6), LineRange(9, 11), LineRange(14, 15)]
+
+GO = (
+    "package main\n"  # 1
+    "\n"
+    "const limit = 3\n"
+    "\n"
+    "// Server holds the port.\n"  # 5
+    "type Server struct {\n"
+    "\tport int\n"
+    "}\n"  # 8
+    "\n"
+    "// Start opens the port.\n"  # 10
+    "func (s *Server) Start() {\n"
+    "}\n"  # 12
+    "\n"
+    "var started = false\n"
+    "\n"
+    "func main() {\n"  # 16
+    "}\n"  # 17
+)
+GO_SECTIONS = [LineRange(5, 8), LineRange(10, 12), LineRange(16, 17)]
+
+JAVASCRIPT = (
+    'import React from "react";\n'  # 1
+    "\n"
+    "const limit = 3;\n"
+    "\n"
+    "/** Adds two numbers. */\n"  # 5
+    "function add(a, b) {\n"
+    "  return a + b;\n"
+    "}\n"  # 8
+    "\n"
+    "class Counter {\n"  # 10
+    "  increment() {}\n"
+    "}\n"  # 12
+    "\n"
+    "const App = () => {\n"  # 14
+    "  return <div>{limit}</div>;\n"
+    "};\n"  # 16
+    "\n"
+    "export const double = (n) => n * 2;\n"  # 18
+    "\n"
+    "export default App;\n"  # 20
+)
+JAVASCRIPT_SECTIONS = [LineRange(5, 8), LineRange(10, 12), LineRange(14, 16), LineRange(18, 18)]
+
+TYPESCRIPT = (
+    "interface User {\n"  # 1
+    "  id: Id;\n"
+    "}\n"  # 3
+    "\n"
+    "type Id = string;\n"  # 5
+    "\n"
+    "enum Role {\n"  # 7
+    "  Admin,\n"
+    "}\n"  # 9
+    "\n"
+    "export function greet(user: User): string {\n"  # 11
+    "  return user.id;\n"
+    "}\n"  # 13
+    "\n"
+    "@Injectable()\n"  # 15
+    "export class UserService {}\n"  # 16
+    "\n"
+    "abstract class Shape {\n"  # 18
+    "  abstract area(): number;\n"
+    "}\n"  # 20
+)
+TYPESCRIPT_SECTIONS = [
+    LineRange(1, 3), LineRange(5, 5), LineRange(7, 9),
+    LineRange(11, 13), LineRange(15, 16), LineRange(18, 20),
+]
+
+MARKDOWN = (
+    "Intro line.\n"  # 1
+    "\n"
+    "# Title\n"  # 3
+    "\n"
+    "About.\n"
+    "\n"
+    "## Install\n"  # 7
+    "\n"
+    "### With uv\n"  # 9
+    "\n"
+    "Run it.\n"
+    "\n"
+    "## Use\n"  # 13
+    "\n"
+    "Ask.\n"  # 15
+)
+MARKDOWN_SECTIONS = [LineRange(3, 6), LineRange(7, 12), LineRange(13, 15)]
+```
+
+- [ ] **Step 11: Write the failing tests** in `tests/adapters/test_tree_sitter_code_outline.py`. `OUTLINE = TreeSitterCodeOutline()` is built once for the module.
+
+```python
+def test_python_sections_are_functions_and_classes_with_decorator_and_comment():
+    # the method (line 10) and `if __name__` (line 17) are not sections
+    assert OUTLINE.section_ranges("client.py", PYTHON) == PYTHON_SECTIONS
+
+def test_go_sections_are_types_methods_and_functions_with_doc_comments():
+    # `const` (line 3) and `var` (line 14) are not sections
+    assert OUTLINE.section_ranges("main.go", GO) == GO_SECTIONS
+
+@pytest.mark.parametrize("path", ["app.js", "app.jsx"])
+def test_javascript_sections_are_functions_classes_and_function_variables(path):
+    # `const limit = 3` (line 3) is not a section; the JSX on line 15 parses
+    assert OUTLINE.section_ranges(path, JAVASCRIPT) == JAVASCRIPT_SECTIONS
+
+def test_generators_and_function_expressions_are_sections():
+    text = "function* ids() {}\nvar handler = function () {};\nlet a = 1, b = () => a;\n"
+
+    assert OUTLINE.section_ranges("a.js", text) == [
+        LineRange(1, 1), LineRange(2, 2), LineRange(3, 3),
+    ]
+
+@pytest.mark.parametrize("path", ["user.ts", "user.tsx"])
+def test_typescript_adds_interfaces_type_aliases_enums_and_abstract_classes(path):
+    assert OUTLINE.section_ranges(path, TYPESCRIPT) == TYPESCRIPT_SECTIONS
+
+@pytest.mark.parametrize(
+    "text",
+    ["export default function () {}\n", "export default class {}\n", "export default () => 1;\n"],
+)
+def test_an_unnamed_default_export_is_a_section(text):
+    assert OUTLINE.section_ranges("a.js", text) == [LineRange(1, 1)]
+
+@pytest.mark.parametrize("opening", ["namespace", "export namespace"])
+def test_a_typescript_namespace_is_not_a_section(opening):
+    assert OUTLINE.section_ranges("a.ts", f"{opening} Shapes {{\n  const side = 1;\n}}\n") == []
+
+def test_two_functions_on_one_line_are_one_section():
+    assert OUTLINE.section_ranges("a.js", "function one() {} function two() {}\n") == [
+        LineRange(1, 1)
+    ]
+
+def test_a_comment_above_a_blank_line_is_not_in_the_section():
+    text = "# About nothing below.\n\ndef f():\n    pass\n"
+
+    assert OUTLINE.section_ranges("m.py", text) == [LineRange(3, 4)]
+
+def test_a_comment_ending_a_code_line_is_not_in_the_section_below():
+    text = "x = 1  # a note\ndef f():\n    pass\n"
+
+    assert OUTLINE.section_ranges("m.py", text) == [LineRange(2, 3)]
+
+def test_a_comment_between_two_functions_belongs_to_the_one_below():
+    text = "def f():\n    pass\n# about g\ndef g():\n    pass\n"
+
+    assert OUTLINE.section_ranges("m.py", text) == [LineRange(1, 2), LineRange(3, 5)]
+
+def test_a_block_comment_and_a_line_comment_above_a_function_are_both_in_its_section():
+    text = "/*\n * Block.\n */\n// and a line\nfunction f() {}\n"
+
+    assert OUTLINE.section_ranges("a.js", text) == [LineRange(1, 5)]
+
+def test_a_file_with_a_syntax_error_still_gives_its_intact_function():
+    text = "def broken(:\n    pass\n\ndef intact():\n    return 1\n"
+
+    assert LineRange(4, 5) in OUTLINE.section_ranges("m.py", text)
+
+def test_carriage_returns_do_not_shift_the_ranges():
+    assert OUTLINE.section_ranges("client.py", PYTHON.replace("\n", "\r\n")) == PYTHON_SECTIONS
+
+def test_the_last_section_of_a_file_without_a_final_line_feed_ends_on_its_last_line():
+    assert OUTLINE.section_ranges("m.py", "def f():\n    pass") == [LineRange(1, 2)]
+
+def test_an_empty_file_has_no_sections():
+    assert OUTLINE.section_ranges("m.py", "") == []
+
+@pytest.mark.parametrize("path", ["config.yaml", "Dockerfile", "script.rb", "README.md"])
+def test_a_file_type_without_a_grammar_has_no_sections(path):
+    assert OUTLINE.section_ranges(path, "def f(): pass\n") == []
+
+def test_an_upper_case_extension_is_recognised():
+    assert OUTLINE.section_ranges("CLIENT.PY", PYTHON) == PYTHON_SECTIONS
+```
+
+- [ ] **Step 12:** `uv run pytest tests/adapters/test_tree_sitter_code_outline.py` → FAIL (no module `tree_sitter_code_outline`).
+- [ ] **Step 13: Implement `TreeSitterCodeOutline`.** Look up the `tree-sitter` Python API with Context7 first. The grammar is loaded with `Language(tree_sitter_python.language())`; `tree_sitter_typescript` has `language_typescript()` for `.ts` and `language_tsx()` for `.tsx`; `.js` and `.jsx` share `tree_sitter_javascript.language()`. The text is parsed as UTF-8 bytes.
+  - Sections are found by walking the root node's direct children and comparing node types, not with tree-sitter queries: a query is a second language inside the Python file. The node types that are sections (verified on the versions above):
+
+    | Files | Node types |
+    | --- | --- |
+    | `.py` | `function_definition` (also `async def`), `class_definition`, `decorated_definition` |
+    | `.go` | `function_declaration`, `method_declaration`, `type_declaration` |
+    | `.js`, `.jsx` | `function_declaration`, `generator_function_declaration`, `class_declaration`; a `lexical_declaration` or `variable_declaration` in which any `variable_declarator` has a `value` field of type `arrow_function`, `function_expression` or `generator_function` |
+    | `.ts`, `.tsx` | the JavaScript rows, plus `interface_declaration`, `enum_declaration`, `type_alias_declaration`, `abstract_class_declaration` |
+
+  - JavaScript and TypeScript only: an `export_statement` is a section when its `declaration` field is one of the above, or when its `value` field (`export default …`) is an `arrow_function`, `function_expression`, `generator_function` or `class`. Decorators in front of `export` are children of the `export_statement`, so its range already holds them. A namespace is an `internal_module`, which is in no row.
+  - Line numbers: a node's first line is `start_point.row + 1`. Its last line is `end_point.row + 1`, or `end_point.row` when `end_point.column` is 0 (the node ended with the line feed of the line before). Name that rule once.
+  - Comments: every grammar reports a top-level comment as a child of type `comment`. A comment is comment-only when it starts on a later line than the previous child ended. A run of comment-only comments, each starting on the line after the one before ended, joins the section that starts on the line after the run ends. Any other child, or a gap, ends the run.
+  - Last step: merge every range that starts on or before the line the previous range ends on.
+  - A path whose suffix (lower-cased) has no grammar returns `[]` without parsing.
+  - The class keeps tree-sitter's words (node, point, row) inside this module; what leaves it is only `list[LineRange]`.
+- [ ] **Step 14:** Run the module's tests → PASS. `make checks` → all five pass. If `ty` cannot see types for a grammar package, say so to the builder before silencing anything.
+- [ ] **Step 15: Commit** (after the builder says so): `feat(adapters): outline code files with tree-sitter`.
+
+#### Part C: `MarkdownHeadingOutline`
+
+- [ ] **Step 16: Write the failing tests** in `tests/adapters/test_markdown_heading_outline.py`, with `OUTLINE = MarkdownHeadingOutline()`:
+
+```python
+def test_sections_start_at_first_and_second_level_headings():
+    # line 1 is before the first heading; the `###` on line 9 stays inside its section
+    assert OUTLINE.section_ranges("README.md", MARKDOWN) == MARKDOWN_SECTIONS
+
+def test_a_hash_line_inside_a_code_fence_does_not_cut():
+    text = "# Title\n\n```sh\n# not a heading\n```\n\n## Next\n"
+
+    assert OUTLINE.section_ranges("README.md", text) == [LineRange(1, 6), LineRange(7, 7)]
+
+def test_front_matter_does_not_cut():
+    text = "---\ntitle: x\n---\n\n# Real\ntext\n"
+
+    assert OUTLINE.section_ranges("post.md", text) == [LineRange(5, 6)]
+
+def test_an_underlined_heading_does_not_cut():
+    text = "Title\n=====\n\ntext\n## Two\n"
+
+    assert OUTLINE.section_ranges("README.md", text) == [LineRange(5, 5)]
+
+def test_a_heading_inside_a_quote_or_a_list_item_does_not_cut():
+    text = "# Top\n\n> # Quoted\n\n- # Listed\n\ntext\n"
+
+    assert OUTLINE.section_ranges("README.md", text) == [LineRange(1, 7)]
+
+def test_a_lone_carriage_return_does_not_shift_a_heading():
+    assert OUTLINE.section_ranges("README.md", "a\rb\n# T\nbody\n") == [LineRange(2, 3)]
+
+def test_carriage_return_line_endings_give_the_same_ranges():
+    assert OUTLINE.section_ranges("README.md", MARKDOWN.replace("\n", "\r\n")) == MARKDOWN_SECTIONS
+
+def test_the_last_section_ends_at_the_last_line_the_domain_counts():
+    assert OUTLINE.section_ranges("README.md", "# T\n\n\n") == [LineRange(1, 3)]
+    assert OUTLINE.section_ranges("README.md", "# T") == [LineRange(1, 1)]
+
+@pytest.mark.parametrize("text", ["just text\nmore\n", ""])
+def test_a_file_without_a_heading_has_no_sections(text):
+    assert OUTLINE.section_ranges("README.md", text) == []
+```
+
+- [ ] **Step 17:** Run → FAIL (no module `markdown_heading_outline`).
+- [ ] **Step 18: Implement `MarkdownHeadingOutline`.** Look up `markdown-it-py` with Context7 first. One parser, `MarkdownIt("commonmark")`, built in the constructor.
+  - Parse `text` with every `\r` replaced by a space (a named step with the reason: markdown-it breaks a line at a lone `\r`, the domain does not).
+  - A token cuts when its `type` is `heading_open`, its `level` is 0 (top level, not inside a quote or list), its `tag` is `h1` or `h2`, and its `markup` starts with `#` (an underlined heading has `=` or `-`). The heading's line is `token.map[0] + 1`.
+  - Each section runs to the line before the next cutting heading; the last one to `len(file_lines(text))`, measured on the original text.
+- [ ] **Step 19:** Run → PASS. `make checks`.
+- [ ] **Step 20: Commit** (after the builder says so): `feat(adapters): outline Markdown files by heading`.
+
+#### Part D: `CodeOutlineByFileType`, the domain and the docs
+
+- [ ] **Step 21: Write the failing tests** in `tests/adapters/test_code_outline_by_file_type.py`. `FixedOutline` is the fake from `tests/ingestion/fakes.py`; `a_code_metadata(path)` is the builder from `tests/ingestion/builders.py`.
+
+```python
+CODE_SECTIONS = [LineRange(1, 1)]
+MARKDOWN_SECTIONS_OF_THE_FAKE = [LineRange(2, 2)]
+
+def an_outline_of_fakes() -> CodeOutlineByFileType:
+    return CodeOutlineByFileType(code=FixedOutline(LineRange(1, 1)), markdown=FixedOutline(LineRange(2, 2)))
+
+@pytest.mark.parametrize("path", ["README.md", "docs/GUIDE.MD"])
+def test_a_markdown_path_goes_to_the_markdown_outline(path):
+    assert an_outline_of_fakes().section_ranges(path, "a\nb\n") == MARKDOWN_SECTIONS_OF_THE_FAKE
+
+@pytest.mark.parametrize("path", ["src/app.py", "Dockerfile", "notes.markdown", "md"])
+def test_any_other_path_goes_to_the_code_outline(path):
+    assert an_outline_of_fakes().section_ranges(path, "a\nb\n") == CODE_SECTIONS
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("client.py", PYTHON), ("main.go", GO), ("app.js", JAVASCRIPT), ("app.jsx", JAVASCRIPT),
+        ("user.ts", TYPESCRIPT), ("user.tsx", TYPESCRIPT), ("README.md", MARKDOWN),
+        ("config.yaml", "a: 1\n"),
+    ],
+)
+def test_the_real_outline_passes_the_domain_check(path, text):
+    outline = CodeOutlineByFileType(TreeSitterCodeOutline(), MarkdownHeadingOutline())
+    document = SourceDocument(a_code_metadata(path), text)
+
+    chunks = chunk_document(document, outline)  # raises InvalidOutline on a bad outline
+
+    assert chunks
+    assert all(len(chunk.text) <= MAX_CHUNK_CHARACTERS for chunk in chunks)
+```
+
+- [ ] **Step 22:** Run → FAIL (no module `code_outline_by_file_type`). Implement: the suffix of the path, lower-cased, equal to `.md` picks `markdown`. Run → PASS.
+- [ ] **Step 23: Docs.** In `docs/architecture.md`, the Chunking row becomes: `tree-sitter`, the official grammar wheels (`tree-sitter-python`, `tree-sitter-go`, `tree-sitter-javascript`, `tree-sitter-typescript`), `markdown-it-py`, with the versions `uv.lock` holds. No diagram changes: the boxes are the same. ADR 0006 is not edited.
+- [ ] **Step 24:** `make checks` → all five pass, with no test marked `integration` and no network use (run once with the network off if in doubt: `unshare -rn uv run pytest tests/adapters -k outline`).
+- [ ] **Step 25: Clean-code review.** Dispatch the `clean-code-reviewer` agent on the `src/` diff of the branch. Fix each finding or tell the builder why it is wrong. `make checks` again.
+- [ ] **Step 26: Observe** (not a committed test). In `uv run python`, build the real outline and run `chunk_document` over every file from `git ls-files '*.py' '*.md'`; confirm none raises `InvalidOutline`. Then print, for `src/orgsight/ingestion/redaction.py` (the file of Task 5's Observe step), each Chunk's position, line range, length and first line. Look at: each function arriving whole with its docstring; the leftover Chunk now holding only imports and constants; how many Chunks are under five lines (the small-section cost the spec accepts until phase 2). Compare with the three ranges typed by hand in Task 5.
+- [ ] **Step 27: Commit** (after the builder says so): `feat(adapters): choose the outline by file type`.
 
 ---
 
@@ -879,7 +1231,7 @@ def test_ask_passes_the_ten_nearest_candidates_to_the_writer(): ...
 - Consumes: all adapters (Tasks 4, 6–9, 12), `Indexer` (Task 10), `ask` (Task 11).
 - Produces:
   - `Settings` (pydantic-settings): `github_token`, `anthropic_api_key`, `qdrant_url = "http://localhost:6333"`, `ollama_url = "http://localhost:11434"`.
-  - `composition.py`: `build_indexer(settings) -> Indexer`, `build_readable_repos(settings) -> ReadableRepos`, `build_question_answerer(settings) -> Callable[[str], AnsweredQuestion]`.
+  - `composition.py`: `build_indexer(settings) -> Indexer` (its outline is `CodeOutlineByFileType(TreeSitterCodeOutline(), MarkdownHeadingOutline())`, Task 6), `build_readable_repos(settings) -> ReadableRepos`, `build_question_answerer(settings) -> Callable[[str], AnsweredQuestion]`.
   - CLI: `orgsight repos` (coverage table: repo, code, issues, PRs, ✓/✗); `orgsight index [--repo owner/name ...]` (all readable repos when omitted; prints one `IndexReport` table per repo plus totals and redaction counts per kind); `orgsight ask "<question>"` (Answer text, then numbered Citations).
 - CLI tests use Typer's `CliRunner` with the composition functions swapped for fakes from `tests/ingestion/fakes.py`.
 

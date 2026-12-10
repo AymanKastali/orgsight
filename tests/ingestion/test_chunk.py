@@ -1,6 +1,6 @@
 import pytest
 
-from orgsight.ingestion.chunk import Chunk, LineRange
+from orgsight.ingestion.chunk import Chunk, LineRange, file_lines
 from tests.ingestion.builders import a_code_metadata, an_issue_metadata
 
 
@@ -48,3 +48,20 @@ def test_only_a_code_chunk_has_a_line_range():
 
     with pytest.raises(ValueError, match="line range"):
         Chunk(metadata, 0, f"{metadata.chunk_opening}Body", LineRange(1, 1), metadata.permalink)
+
+
+def test_file_lines_splits_at_line_feeds():
+    assert file_lines("a\nb\n") == ["a", "b"]
+
+
+def test_the_line_feed_that_ends_the_file_starts_no_line():
+    assert file_lines("a\n") == ["a"]
+    assert file_lines("a\n\n") == ["a", ""]
+
+
+def test_only_a_line_feed_starts_a_new_line():
+    assert file_lines("a\x0cb\u2028c\r\n") == ["a\x0cb\u2028c\r"]
+
+
+def test_an_empty_file_has_no_lines():
+    assert file_lines("") == []

@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from orgsight.ingestion.source_document import DocumentMetadata
 
+LINE_SEPARATOR = "\n"
+
 
 class InvalidLineRange(ValueError):
     """Line numbers that do not name lines of a file."""
@@ -11,6 +13,15 @@ class InvalidLineRange(ValueError):
 
 class InvalidChunk(ValueError):
     """A Chunk whose parts contradict its SourceDocument."""
+
+
+def file_lines(text: str) -> list[str]:
+    """The lines of a file as GitHub numbers them: only a line feed starts a new line, and the
+    line feed that ends the file starts none. `str.splitlines` splits at more characters."""
+    lines = text.split(LINE_SEPARATOR)
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 @dataclass(frozen=True, slots=True)
