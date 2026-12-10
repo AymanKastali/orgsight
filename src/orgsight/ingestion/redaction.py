@@ -6,7 +6,11 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Protocol, Self
 
-from orgsight.ingestion.source_document import Comment, ReviewThread, Source, SourceDocument
+from orgsight.ingestion.source_document import Comment, ReviewThread, SourceDocument
+
+
+class InvalidFinding(ValueError):
+    """Offsets that do not span any text."""
 
 
 class FindingKind(StrEnum):
@@ -36,7 +40,7 @@ class Finding:
 
     def __post_init__(self) -> None:
         if not 0 <= self.start < self.end:
-            raise ValueError(f"not a span: {self.start}..{self.end}")
+            raise InvalidFinding(f"not a span: {self.start}..{self.end}")
 
     def contains(self, other: Finding) -> bool:
         return self.start <= other.start and other.end <= self.end
@@ -81,26 +85,29 @@ def redact_document(
     Author logins are GitHub metadata the Asker can already see, so they stay.
     """
     redactor = _TextRedactor(secret_finder, personal_data_finder)
-    is_code = document.metadata.source is Source.CODE
-    text_kinds = CODE_KINDS if is_code else PROSE_KINDS
+    text_kinds = CODE_KINDS if document.metadata.is_code else PROSE_KINDS
     redacted = replace(
         document,
         metadata=replace(
-            document.metadata, title=redactor.redact(document.metadata.title, text_kinds)
+            document.metadata, title=redactor.redact_and_count(document.metadata.title, text_kinds)
         ),
-        body=redactor.redact(document.body, text_kinds),
-        comments=tuple(redactor.redact_comment(comment) for comment in document.comments),
+        body=redactor.redact_and_count(document.body, text_kinds),
+        comments=tuple(redactor.redact_comment_and_count(comment) for comment in document.comments),
         review_threads=tuple(
-            redactor.redact_review_thread(thread) for thread in document.review_threads
+            redactor.redact_review_thread_and_count(thread) for thread in document.review_threads
         ),
     )
     return RedactedDocument(redacted, redactor.counts)
 
 
 def replace_findings(text: str, findings: Iterable[Finding]) -> str:
+    return _replace_merged(text, merge_findings(findings))
+
+
+def _replace_merged(text: str, merged_findings: Iterable[Finding]) -> str:
     pieces = []
     copied_up_to = 0
-    for finding in merge_findings(findings):
+    for finding in merged_findings:
         pieces += [text[copied_up_to : finding.start], f"[REDACTED:{finding.kind}]"]
         copied_up_to = finding.end
     pieces.append(text[copied_up_to:])
@@ -127,31 +134,38 @@ def _start_then_secrets_first(finding: Finding) -> tuple[int, bool]:
 
 
 class _TextRedactor:
-    """Redacts the texts of one SourceDocument and keeps count of what it replaced."""
+    """Redacts the texts of one SourceDocument and keeps count of what it replaced.
+
+    Every `redact_and_count` method adds what it replaced to `counts`.
+    """
 
     def __init__(
         self, secret_finder: SecretFinder, personal_data_finder: PersonalDataFinder
     ) -> None:
         self._secret_finder = secret_finder
         self._personal_data_finder = personal_data_finder
-        self.counts = RedactionCounts()
+        self._counts = RedactionCounts()
 
-    def redact(self, text: str, kinds: frozenset[FindingKind]) -> str:
+    @property
+    def counts(self) -> RedactionCounts:
+        return self._counts
+
+    def redact_and_count(self, text: str, kinds: frozenset[FindingKind]) -> str:
         findings = merge_findings(
             [
                 *self._secret_finder.find_secrets(text),
                 *self._personal_data_finder.find_personal_data(text, kinds),
             ]
         )
-        self.counts += RedactionCounts.of(findings)
-        return replace_findings(text, findings)
+        self._counts += RedactionCounts.of(findings)
+        return _replace_merged(text, findings)
 
-    def redact_comment(self, comment: Comment) -> Comment:
-        return replace(comment, text=self.redact(comment.text, PROSE_KINDS))
+    def redact_comment_and_count(self, comment: Comment) -> Comment:
+        return replace(comment, text=self.redact_and_count(comment.text, PROSE_KINDS))
 
-    def redact_review_thread(self, thread: ReviewThread) -> ReviewThread:
+    def redact_review_thread_and_count(self, thread: ReviewThread) -> ReviewThread:
         return replace(
             thread,
-            diff_hunk=self.redact(thread.diff_hunk, CODE_KINDS),
-            comments=tuple(self.redact_comment(comment) for comment in thread.comments),
+            diff_hunk=self.redact_and_count(thread.diff_hunk, CODE_KINDS),
+            comments=tuple(self.redact_comment_and_count(comment) for comment in thread.comments),
         )

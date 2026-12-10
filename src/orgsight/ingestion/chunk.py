@@ -2,11 +2,15 @@
 
 from dataclasses import dataclass
 
-from orgsight.ingestion.source_document import DocumentMetadata, Source
+from orgsight.ingestion.source_document import DocumentMetadata
 
-# About 1,500 to 2,000 tokens of code: small next to the embedding model's window, large enough
-# for most functions. Tuned on the Golden set in phase 2.
-MAX_CHUNK_CHARACTERS = 6_000
+
+class InvalidLineRange(ValueError):
+    """Line numbers that do not name lines of a file."""
+
+
+class InvalidChunk(ValueError):
+    """A Chunk whose parts contradict its SourceDocument."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +22,7 @@ class LineRange:
 
     def __post_init__(self) -> None:
         if not 1 <= self.first <= self.last:
-            raise ValueError(f"not a line range: {self.first}..{self.last}")
+            raise InvalidLineRange(f"not a line range: {self.first}..{self.last}")
 
     @property
     def anchor(self) -> str:
@@ -47,10 +51,10 @@ class Chunk:
 
     def __post_init__(self) -> None:
         if self.position < 0:
-            raise ValueError(f"a Chunk of {self.metadata.ref} has position {self.position}")
+            raise InvalidChunk(f"a Chunk of {self.metadata.ref} has position {self.position}")
         if not self.text.startswith(self.metadata.chunk_opening):
-            raise ValueError(f"a Chunk of {self.metadata.ref} does not start with its heading")
-        if (self.line_range is None) == (self.metadata.source is Source.CODE):
-            raise ValueError(
+            raise InvalidChunk(f"a Chunk of {self.metadata.ref} does not start with its heading")
+        if (self.line_range is None) == self.metadata.is_code:
+            raise InvalidChunk(
                 f"a Chunk of {self.metadata.ref}: code, and only code, has a line range"
             )

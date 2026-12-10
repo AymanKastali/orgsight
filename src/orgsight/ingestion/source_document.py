@@ -14,13 +14,25 @@ class InvalidSourceDocumentRef(ValueError):
     """Text or values that do not identify exactly one SourceDocument."""
 
 
+class InvalidDocumentMetadata(ValueError):
+    """Metadata whose parts contradict each other or are missing."""
+
+
+class NotACodeDocument(ValueError):
+    """A file path was asked of a SourceDocument that is not code."""
+
+
+class InvalidReviewThread(ValueError):
+    """A review thread without a comment."""
+
+
 @dataclass(frozen=True, slots=True)
 class Repo:
     owner: str
     name: str
 
     def __post_init__(self) -> None:
-        if not self.owner or not self.name or "/" in self.owner + self.name:
+        if not self.owner or not self.name or "/" in self.owner or "/" in self.name:
             raise InvalidRepo(f"not a repo: owner={self.owner!r}, name={self.name!r}")
 
     @classmethod
@@ -91,14 +103,20 @@ class DocumentMetadata:
 
     def __post_init__(self) -> None:
         if not self.version:
-            raise ValueError(f"{self.ref} has an empty version")
-        if (self.source is Source.CODE) != (self.ref.path is not None):
-            raise ValueError(f"{self.ref} as {self.source}: code, and only code, names a file")
+            raise InvalidDocumentMetadata(f"{self.ref} has an empty version")
+        if (self.source is Source.CODE) != self.is_code:
+            raise InvalidDocumentMetadata(
+                f"{self.ref} as {self.source}: code, and only code, names a file"
+            )
+
+    @property
+    def is_code(self) -> bool:
+        return self.ref.path is not None
 
     @property
     def heading(self) -> str:
         """The line every Chunk starts with, so a Chunk reads on its own."""
-        if self.source is Source.CODE:
+        if self.is_code:
             return str(self.ref)
         return f"{self.ref} {self.title}"
 
@@ -111,7 +129,7 @@ class DocumentMetadata:
     def code_path(self) -> str:
         """The path of the file a code document holds."""
         if self.ref.path is None:
-            raise ValueError(f"{self.ref} is not code")
+            raise NotACodeDocument(f"{self.ref} is not code")
         return self.ref.path
 
 
@@ -132,7 +150,7 @@ class ReviewThread:
 
     def __post_init__(self) -> None:
         if not self.comments:
-            raise ValueError(f"a review thread on {self.path} has no comment")
+            raise InvalidReviewThread(f"a review thread on {self.path} has no comment")
 
 
 @dataclass(frozen=True, slots=True)
