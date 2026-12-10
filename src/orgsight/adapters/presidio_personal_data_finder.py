@@ -15,11 +15,13 @@ from orgsight.ingestion.redaction import Finding, FindingKind
 
 LANGUAGE = "en"
 SPACY_MODEL = "en_core_web_lg"
-# Presidio's pattern recognizers score weak matches (phone numbers especially) below 0.5;
-# the strict rule keeps them. Checked against real repo text in Task 16.
+# Presidio's pattern recognizers score weak matches (phone numbers especially) below its default
+# of 0.5. Personal data must not leak, so the threshold is lowered to keep those matches.
 SCORE_THRESHOLD = 0.3
 # Long enough that an email or a name cut by one window's edge is whole in the next.
 WINDOW_OVERLAP = 1_000
+# spaCy's own `max_length` is 1,000,000 characters; a window is never longer.
+DEFAULT_WINDOW_LENGTH = 1_000_000
 FINDING_KIND_OF_PRESIDIO_LABEL = {
     "EMAIL_ADDRESS": FindingKind.EMAIL,
     "PHONE_NUMBER": FindingKind.PHONE,
@@ -30,6 +32,10 @@ FINDING_KIND_OF_PRESIDIO_LABEL = {
 }
 
 
+class InvalidWindowLength(ValueError):
+    """A window too short to overlap its neighbour."""
+
+
 class PresidioPersonalDataFinder:
     """Loads the spaCy model when built, which takes seconds: build one and reuse it.
 
@@ -37,9 +43,11 @@ class PresidioPersonalDataFinder:
     `window_length` characters are analyzed in overlapping windows, never skipped.
     """
 
-    def __init__(self, window_length: int = 1_000_000) -> None:
+    def __init__(self, window_length: int = DEFAULT_WINDOW_LENGTH) -> None:
         if window_length <= WINDOW_OVERLAP:
-            raise ValueError(f"window_length must exceed the {WINDOW_OVERLAP}-character overlap")
+            raise InvalidWindowLength(
+                f"window_length must exceed the {WINDOW_OVERLAP}-character overlap"
+            )
         self._window_length = window_length
         self._analyzer = _analyzer_on_spacy_model(window_length)
 

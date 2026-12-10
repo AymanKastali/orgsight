@@ -17,10 +17,10 @@ class Connector(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class RepoAccess:
+    """A repo and the Sources the GitHub token can read in it."""
+
     repo: Repo
-    can_read_code: bool
-    can_read_issues: bool
-    can_read_pull_requests: bool
+    readable_sources: frozenset[Source]
 
 
 class ReadableRepos(Protocol):

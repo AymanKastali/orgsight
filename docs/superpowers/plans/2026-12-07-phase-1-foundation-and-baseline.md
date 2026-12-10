@@ -124,7 +124,7 @@ tests/  mirrors src/orgsight/; fixtures in tests/fixtures/
   - `DocumentMetadata(ref, source, title, permalink: str, author_login: str | None, created_at: datetime | None, updated_at: datetime | None, version: str, state: DocumentState)`; property `heading -> str`: `"owner/name:path"` for code, `"owner/name#12 <title>"` otherwise.
   - `Comment(author_login: str, text: str, permalink: str)`; `ReviewThread(path: str, diff_hunk: str, comments: tuple[Comment, ...])`.
   - `SourceDocument(metadata, body: str, comments: tuple[Comment, ...] = (), review_threads: tuple[ReviewThread, ...] = ())`. Redaction builds the redacted copy with `dataclasses.replace`.
-  - Ports in `connector.py`: `class Connector(Protocol): source: Source; def read(self, repo: Repo) -> Iterator[SourceDocument]` and `class ReadableRepos(Protocol): def list_repos(self) -> list[RepoAccess]` with `RepoAccess(repo: Repo, can_read_code: bool, can_read_issues: bool, can_read_pull_requests: bool)`.
+  - Ports in `connector.py`: `class Connector(Protocol): source: Source; def read(self, repo: Repo) -> Iterator[SourceDocument]` and `class ReadableRepos(Protocol): def list_repos(self) -> list[RepoAccess]` with `RepoAccess(repo: Repo, readable_sources: frozenset[Source])`.
 
 - [ ] **Step 1: Write the failing tests**
 

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from itertools import accumulate
+from typing import Any
 
 from orgsight.ingestion.redaction import Finding, FindingKind
 
@@ -38,6 +39,10 @@ class SecretScanFailed(Exception):
     """gitleaks did not finish a scan, so the text cannot be trusted to hold no secret."""
 
 
+class InvalidReportedSecret(ValueError):
+    """A gitleaks report entry with missing or mistyped fields."""
+
+
 @dataclass(frozen=True, slots=True)
 class _ReportedSecret:
     """One secret gitleaks reported, on lines numbered from 1.
@@ -52,14 +57,19 @@ class _ReportedSecret:
     was_encoded: bool
 
     def __post_init__(self) -> None:
-        if not (
+        if not self._has_expected_types():
+            raise InvalidReportedSecret(
+                f"not a reported secret: {self.first_line}..{self.last_line}"
+            )
+
+    def _has_expected_types(self) -> bool:
+        return bool(
             isinstance(self.secret, str)
             and self.secret
             and isinstance(self.first_line, int)
             and isinstance(self.last_line, int)
             and isinstance(self.was_encoded, bool)
-        ):
-            raise ValueError(f"not a reported secret: {self.first_line}..{self.last_line}")
+        )
 
 
 class GitleaksSecretFinder:
@@ -81,33 +91,42 @@ class GitleaksSecretFinder:
 
 def _run_gitleaks(binary: str, text: str, timeout_seconds: float) -> str:
     """Scans with the built-in rules only: no config variable, and an empty working directory."""
-    environment = {
-        name: value for name, value in os.environ.items() if name not in GITLEAKS_CONFIG_VARIABLES
-    }
     with tempfile.TemporaryDirectory() as empty_directory:
-        try:
-            completed = subprocess.run(
-                [binary, *GITLEAKS_STDIN_SCAN],
-                input=text,
-                capture_output=True,
-                encoding="utf-8",
-                check=False,
-                env=environment,
-                cwd=empty_directory,
-                timeout=timeout_seconds,
-            )
-        except OSError as error:
-            raise SecretScanFailed(f"could not start {binary}: {error}") from error
-        except subprocess.TimeoutExpired:
-            # `from None`: the expired call keeps whatever gitleaks had printed, secrets included.
-            raise SecretScanFailed(f"gitleaks did not finish within {timeout_seconds}s") from None
-        except UnicodeEncodeError as error:
-            raise SecretScanFailed(f"the text is not valid UTF-8: {error.reason}") from None
+        completed = _run_translating_failures(binary, text, timeout_seconds, empty_directory)
     if completed.returncode != 0:
         raise SecretScanFailed(
             f"gitleaks exited with {completed.returncode}: {completed.stderr.strip()}"
         )
     return completed.stdout
+
+
+def _environment_without_gitleaks_config() -> dict[str, str]:
+    return {
+        name: value for name, value in os.environ.items() if name not in GITLEAKS_CONFIG_VARIABLES
+    }
+
+
+def _run_translating_failures(
+    binary: str, text: str, timeout_seconds: float, working_directory: str
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            [binary, *GITLEAKS_STDIN_SCAN],
+            input=text,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            env=_environment_without_gitleaks_config(),
+            cwd=working_directory,
+            timeout=timeout_seconds,
+        )
+    except OSError as error:
+        raise SecretScanFailed(f"could not start {binary}: {error}") from error
+    except subprocess.TimeoutExpired:
+        # `from None`: the expired call keeps whatever gitleaks had printed, secrets included.
+        raise SecretScanFailed(f"gitleaks did not finish within {timeout_seconds}s") from None
+    except UnicodeEncodeError as error:
+        raise SecretScanFailed(f"the text is not valid UTF-8: {error.reason}") from None
 
 
 def _parse_report(report: str) -> list[_ReportedSecret]:
@@ -124,7 +143,7 @@ def _parse_report(report: str) -> list[_ReportedSecret]:
         raise not_the_expected_json from None
 
 
-def _reported_secret(entry: dict) -> _ReportedSecret:
+def _reported_secret(entry: dict[str, Any]) -> _ReportedSecret:
     return _ReportedSecret(
         secret=entry["Secret"],
         first_line=entry["StartLine"],
@@ -146,7 +165,9 @@ class _ScannedText:
     def findings_for(self, reported_secret: _ReportedSecret) -> list[Finding]:
         """Every occurrence of the secret, plus its reported lines whole when the secret was
         encoded there or, for any other reason, is not on them."""
-        reported_lines = self._whole_lines(reported_secret.first_line, reported_secret.last_line)
+        reported_lines = self._finding_of_lines(
+            reported_secret.first_line, reported_secret.last_line
+        )
         occurrences = self._occurrences(reported_secret.secret)
         is_on_reported_lines = any(
             reported_lines.contains(occurrence) for occurrence in occurrences
@@ -163,7 +184,7 @@ class _ScannedText:
             start = self._text.find(secret, start + 1)
         return findings
 
-    def _whole_lines(self, first_line: int, last_line: int) -> Finding:
+    def _finding_of_lines(self, first_line: int, last_line: int) -> Finding:
         line_count = len(self._line_starts) - 1
         if not 1 <= first_line <= last_line <= line_count:
             raise SecretScanFailed(

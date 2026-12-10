@@ -2,8 +2,8 @@ from itertools import pairwise
 
 import pytest
 
-from orgsight.ingestion.chunk import MAX_CHUNK_CHARACTERS, LineRange
-from orgsight.ingestion.chunking import InvalidOutline, chunk_document
+from orgsight.ingestion.chunk import LineRange
+from orgsight.ingestion.chunking import MAX_CHUNK_CHARACTERS, InvalidOutline, chunk_document
 from tests.ingestion.builders import (
     a_code_document,
     a_comment,
