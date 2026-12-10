@@ -8,7 +8,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from typing import Protocol
 
-from orgsight.ingestion.chunk import Chunk, LineRange
+from orgsight.ingestion.chunk import LINE_SEPARATOR, Chunk, LineRange, file_lines
 from orgsight.ingestion.source_document import (
     Comment,
     DocumentMetadata,
@@ -20,7 +20,6 @@ from orgsight.ingestion.source_document import (
 # for most functions. Tuned on the Golden set in phase 2.
 MAX_CHUNK_CHARACTERS = 6_000
 
-LINE_SEPARATOR = "\n"
 PARAGRAPH_SEPARATOR = "\n\n"
 
 
@@ -112,12 +111,7 @@ def _code_excerpts(
 
 
 def _numbered_lines(text: str) -> list[_NumberedLine]:
-    """Numbered as GitHub numbers them: only a line feed starts a new line, and the line feed
-    that ends the file starts none. `str.splitlines` splits at more characters than that."""
-    lines = text.split(LINE_SEPARATOR)
-    if lines[-1] == "":
-        lines.pop()
-    return [_NumberedLine(line, number) for number, line in enumerate(lines, start=1)]
+    return [_NumberedLine(line, number) for number, line in enumerate(file_lines(text), start=1)]
 
 
 def _check_outline(sections: list[LineRange], line_count: int) -> None:
