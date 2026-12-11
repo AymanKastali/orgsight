@@ -54,6 +54,8 @@ skill and are not sent to the reviewer.
 
 - Before writing or changing Python, load the `writing-clean-code` skill
   and follow every rule in it.
+- Dispatch a subagent that writes code as the `implementer` agent, which
+  starts with that skill loaded.
 - Before calling a task done, dispatch the `clean-code-reviewer` agent on
   the diff. Fix each finding, or tell the builder why a finding is wrong.
   Then run the checks above.
