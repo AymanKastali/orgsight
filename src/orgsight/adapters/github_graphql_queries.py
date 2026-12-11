@@ -12,41 +12,48 @@ from dataclasses import dataclass
 _AUTHOR = "author { __typename login }"
 _COMMENT_FIELDS = f"{_AUTHOR} body url createdAt"
 _PAGE_INFO = "pageInfo { hasNextPage endCursor }"
-FOLLOW_UP_PAGE_SIZE = 100
+_FOLLOW_UP_PAGE_SIZE = 100
 
 
 @dataclass(frozen=True, slots=True)
 class Connection:
-    """One list of an item that GitHub pages: `owner_type` is the GraphQL type that has it,
-    `name` its field, `node_fields` what to read of each node, `first` the first page's size."""
+    """One list of an item that GitHub pages; `owner_type` is the GraphQL type that has it."""
 
     owner_type: str
-    name: str
+    field: str
     node_fields: str
-    first: int
+    first_page_size: int
 
-    def selection(self) -> str:
-        return f"{self.name}(first: {self.first}) {{ nodes {{ {self.node_fields} }} {_PAGE_INFO} }}"
+    def first_page_selection(self) -> str:
+        return (
+            f"{self.field}(first: {self.first_page_size}) "
+            f"{{ nodes {{ {self.node_fields} }} {_PAGE_INFO} }}"
+        )
 
     def follow_up_query(self) -> str:
         """The query for the pages after the first, of the owner whose node id is `$id`."""
         return (
             "query($id: ID!, $cursor: String) { node(id: $id) { "
             f"... on {self.owner_type} {{ "
-            f"{self.name}(first: {FOLLOW_UP_PAGE_SIZE}, after: $cursor) "
+            f"{self.field}(first: {_FOLLOW_UP_PAGE_SIZE}, after: $cursor) "
             f"{{ nodes {{ {self.node_fields} }} {_PAGE_INFO} }} "
             "} } }"
         )
 
 
-ISSUE_COMMENTS = Connection("Issue", "comments", _COMMENT_FIELDS, first=100)
-PULL_REQUEST_COMMENTS = Connection("PullRequest", "comments", _COMMENT_FIELDS, first=50)
-REVIEWS = Connection("PullRequest", "reviews", f"{_AUTHOR} body url state createdAt", first=20)
+ISSUE_COMMENTS = Connection("Issue", "comments", _COMMENT_FIELDS, first_page_size=100)
+PULL_REQUEST_COMMENTS = Connection("PullRequest", "comments", _COMMENT_FIELDS, first_page_size=50)
+REVIEWS = Connection(
+    "PullRequest", "reviews", f"{_AUTHOR} body url state createdAt", first_page_size=20
+)
 THREAD_COMMENTS = Connection(
-    "PullRequestReviewThread", "comments", f"{_COMMENT_FIELDS} diffHunk", first=20
+    "PullRequestReviewThread", "comments", f"{_COMMENT_FIELDS} diffHunk", first_page_size=20
 )
 REVIEW_THREADS = Connection(
-    "PullRequest", "reviewThreads", f"id path {THREAD_COMMENTS.selection()}", first=30
+    "PullRequest",
+    "reviewThreads",
+    f"id path {THREAD_COMMENTS.first_page_selection()}",
+    first_page_size=30,
 )
 
 _ITEM_FIELDS = f"id number title url body state createdAt updatedAt {_AUTHOR}"
@@ -54,23 +61,32 @@ _ISSUES_PER_PAGE = 50
 _PULL_REQUESTS_PER_PAGE = 20
 
 
-def _items_query(items: str, per_page: int, item_fields: str) -> str:
-    return (
+@dataclass(frozen=True, slots=True)
+class ItemsQuery:
+    """The query `text` for a page of a repo's items, which sit in `repository.<field>`."""
+
+    field: str
+    text: str
+
+
+def _items_query(field: str, per_page: int, item_fields: str) -> ItemsQuery:
+    return ItemsQuery(
+        field,
         "query($owner: String!, $name: String!, $cursor: String) { "
         "repository(owner: $owner, name: $name) { "
-        f"{items}(first: {per_page}, after: $cursor, "
+        f"{field}(first: {per_page}, after: $cursor, "
         "orderBy: {field: CREATED_AT, direction: ASC}) { "
         f"nodes {{ {item_fields} }} {_PAGE_INFO} "
-        "} } }"
+        "} } }",
     )
 
 
-ISSUES_QUERY = _items_query(
-    "issues", _ISSUES_PER_PAGE, f"{_ITEM_FIELDS} {ISSUE_COMMENTS.selection()}"
+ISSUES = _items_query(
+    "issues", _ISSUES_PER_PAGE, f"{_ITEM_FIELDS} {ISSUE_COMMENTS.first_page_selection()}"
 )
-PULL_REQUESTS_QUERY = _items_query(
+PULL_REQUESTS = _items_query(
     "pullRequests",
     _PULL_REQUESTS_PER_PAGE,
-    f"{_ITEM_FIELDS} {PULL_REQUEST_COMMENTS.selection()} {REVIEWS.selection()} "
-    f"{REVIEW_THREADS.selection()}",
+    f"{_ITEM_FIELDS} {PULL_REQUEST_COMMENTS.first_page_selection()} "
+    f"{REVIEWS.first_page_selection()} {REVIEW_THREADS.first_page_selection()}",
 )

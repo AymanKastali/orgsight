@@ -75,3 +75,15 @@ def test_a_repo_github_cannot_find_raises_source_read_failed():
 
     with pytest.raises(SourceReadFailed, match="^issues of pallets/markupsafe"):
         read(github)
+
+
+def test_a_bots_issue_is_skipped_before_its_comments_are_followed():
+    bots_issue = copy.deepcopy(FIRST_ISSUE)
+    bots_issue["author"] = {"__typename": "Bot", "login": "dependabot"}
+    bots_issue["comments"]["pageInfo"] = {"hasNextPage": True, "endCursor": "comments-end"}
+    github = a_github_answering(
+        json_answer(200, an_issues_page([bots_issue, SECOND_ISSUE], has_next_page=False))
+    )
+
+    assert read(github) == [issue_document(REPO, SECOND_ISSUE)]
+    assert len(github.requests) == 1

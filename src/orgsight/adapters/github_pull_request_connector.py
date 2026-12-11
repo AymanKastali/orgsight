@@ -6,10 +6,15 @@ from typing import Any, override
 
 from githubkit import GitHub
 
-from orgsight.adapters.github_comments import by_people, comment_from, is_bot
+from orgsight.adapters.github_comments import (
+    comment_from,
+    is_bot,
+    people_comments,
+    without_bots,
+)
 from orgsight.adapters.github_graphql_queries import (
     PULL_REQUEST_COMMENTS,
-    PULL_REQUESTS_QUERY,
+    PULL_REQUESTS,
     REVIEW_THREADS,
     REVIEWS,
     THREAD_COMMENTS,
@@ -48,29 +53,20 @@ class GitHubPullRequestConnector(Connector):
     @override
     def read(self, repo: Repo) -> Iterator[SourceDocument]:
         reader = GraphQLReader(self._client, f"pull requests of {repo}")
-        variables: dict[str, object] = {"owner": repo.owner, "name": repo.name}
-        for page in reader.pages(PULL_REQUESTS_QUERY, variables):
-            for pull_request in page["repository"]["pullRequests"]["nodes"]:
-                if document := pull_request_document(repo, _completed(reader, pull_request)):
-                    yield document
+        for pull_request in without_bots(reader.repo_items(repo, PULL_REQUESTS)):
+            yield _document_of(repo, _completed(reader, pull_request))
 
 
 def _completed(reader: GraphQLReader, pull_request: dict[str, Any]) -> dict[str, Any]:
-    """The pull request with every node of its connections, and of each thread's comments."""
-    threads = reader.whole_connection(pull_request, REVIEW_THREADS)
-    return pull_request | {
-        "comments": reader.whole_connection(pull_request, PULL_REQUEST_COMMENTS),
-        "reviews": reader.whole_connection(pull_request, REVIEWS),
-        "reviewThreads": _each_with_all_comments(reader, threads),
-    }
-
-
-def _each_with_all_comments(reader: GraphQLReader, threads: dict[str, Any]) -> dict[str, Any]:
-    return threads | {"nodes": [_with_all_comments(reader, thread) for thread in threads["nodes"]]}
-
-
-def _with_all_comments(reader: GraphQLReader, thread: dict[str, Any]) -> dict[str, Any]:
-    return thread | {"comments": reader.whole_connection(thread, THREAD_COMMENTS)}
+    """The pull request with every node of its connections, then of each thread's comments."""
+    completed = reader.with_whole_connections(
+        pull_request, PULL_REQUEST_COMMENTS, REVIEWS, REVIEW_THREADS
+    )
+    threads = completed["reviewThreads"]
+    whole_threads = [
+        reader.with_whole_connections(thread, THREAD_COMMENTS) for thread in threads["nodes"]
+    ]
+    return completed | {"reviewThreads": threads | {"nodes": whole_threads}}
 
 
 def pull_request_document(repo: Repo, pull_request: dict[str, Any]) -> SourceDocument | None:
@@ -78,6 +74,10 @@ def pull_request_document(repo: Repo, pull_request: dict[str, Any]) -> SourceDoc
     holds all its comments, reviews and review threads, each thread all its comments."""
     if is_bot(pull_request["author"]):
         return None
+    return _document_of(repo, pull_request)
+
+
+def _document_of(repo: Repo, pull_request: dict[str, Any]) -> SourceDocument:
     return SourceDocument(
         item_metadata(repo, pull_request, Source.PULL_REQUEST),
         pull_request["body"],
@@ -91,34 +91,30 @@ def _comments_and_review_summaries(pull_request: dict[str, Any]) -> tuple[Commen
     ISO 8601 UTC form, so its text sorts in time order."""
     comments = [
         (comment["createdAt"], comment_from(comment))
-        for comment in by_people(pull_request["comments"]["nodes"])
+        for comment in without_bots(pull_request["comments"]["nodes"])
     ]
     review_summaries = [
         (review["createdAt"], comment_from(review, _VERDICT_OF_REVIEW_STATE[review["state"]]))
-        for review in by_people(pull_request["reviews"]["nodes"])
+        for review in without_bots(pull_request["reviews"]["nodes"])
         if _has_a_summary(review)
     ]
     by_time = sorted(comments + review_summaries, key=itemgetter(0))
-    return tuple(comment for _created_at, comment in by_time)
+    return tuple(comment for _, comment in by_time)
 
 
 def _has_a_summary(review: dict[str, Any]) -> bool:
     """A review with an empty body only carries inline comments, which its thread holds; a
     pending one is not submitted yet."""
-    return bool(review["body"]) and review["state"] != _PENDING
+    return bool(review["body"].strip()) and review["state"] != _PENDING
 
 
 def _review_threads(threads: list[dict[str, Any]]) -> tuple[ReviewThread, ...]:
     """Every thread with a comment by a person."""
     return tuple(
-        ReviewThread(thread["path"], _diff_hunk(thread), people_comments)
+        ReviewThread(thread["path"], _diff_hunk(thread), comments)
         for thread in threads
-        if (people_comments := _people_comments(thread))
+        if (comments := people_comments(thread["comments"]["nodes"]))
     )
-
-
-def _people_comments(thread: dict[str, Any]) -> tuple[Comment, ...]:
-    return tuple(comment_from(comment) for comment in by_people(thread["comments"]["nodes"]))
 
 
 def _diff_hunk(thread: dict[str, Any]) -> str:

@@ -171,6 +171,13 @@ def test_a_review_with_an_empty_body_is_skipped():
     assert review_verdicts(OPEN_PULL_REQUEST_WITH_A_REVIEW_SUMMARY) == [ReviewVerdict.COMMENTED]
 
 
+def test_a_review_whose_body_is_only_whitespace_is_skipped():
+    pull_request = edited_copy_of(OPEN_PULL_REQUEST_WITH_A_REVIEW_SUMMARY)
+    pull_request["reviews"]["nodes"][REVIEW_WITH_A_BODY]["body"] = " \r\n"
+
+    assert review_verdicts(pull_request) == []
+
+
 def test_a_pending_review_is_skipped():
     pull_request = edited_copy_of(OPEN_PULL_REQUEST_WITH_A_REVIEW_SUMMARY)
     pull_request["reviews"]["nodes"][REVIEW_WITH_A_BODY]["state"] = "PENDING"

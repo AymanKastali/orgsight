@@ -132,3 +132,16 @@ def test_a_repo_github_cannot_find_raises_source_read_failed():
 
     with pytest.raises(SourceReadFailed, match="^pull requests of pallets/markupsafe"):
         read(github)
+
+
+def test_a_bots_pull_request_is_skipped_before_its_connections_are_followed():
+    bots_pull_request = copy.deepcopy(BOTS_PULL_REQUEST)
+    with_a_next_page(bots_pull_request["comments"], "comments-end")
+    github = a_github_answering(
+        json_answer(
+            200, a_pull_requests_page([bots_pull_request, MERGED_PULL_REQUEST], has_next_page=False)
+        )
+    )
+
+    assert read(github) == [pull_request_document(REPO, MERGED_PULL_REQUEST)]
+    assert len(github.requests) == 1

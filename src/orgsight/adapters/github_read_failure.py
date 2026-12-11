@@ -13,7 +13,6 @@ from typing import overload
 import pydantic
 from githubkit.exception import (
     GitHubException,
-    GraphQLError,
     GraphQLFailed,
     GraphQLPaginationError,
     RateLimitExceeded,
@@ -65,7 +64,7 @@ def ask_github[T](
         cause = f"GitHub answered {status}"
     except RequestTimeout:
         cause = "timed out"
-    except GraphQLError as error:
+    except (GraphQLFailed, GraphQLPaginationError) as error:
         cause = _graphql_cause(error)
     except GitHubException:
         cause = NETWORK_ERROR
@@ -80,12 +79,10 @@ def _rate_limit_cause(retry_after: timedelta) -> str:
     return f"rate limit reached, resets in about {minutes} minutes"
 
 
-def _graphql_cause(error: GraphQLError) -> str:
+def _graphql_cause(error: GraphQLFailed | GraphQLPaginationError) -> str:
     if isinstance(error, GraphQLFailed):
         return _refused_query_cause(error)
-    if isinstance(error, GraphQLPaginationError):
-        return "GitHub's answer could not be paged"
-    return NETWORK_ERROR
+    return "GitHub's answer could not be paged"
 
 
 def _refused_query_cause(error: GraphQLFailed) -> str:

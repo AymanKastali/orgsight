@@ -1,9 +1,10 @@
 import pytest
 
-from orgsight.adapters.github_graphql_queries import ISSUE_COMMENTS
+from orgsight.adapters.github_graphql_queries import ISSUE_COMMENTS, REVIEWS, ItemsQuery
 from orgsight.adapters.github_graphql_reader import GraphQLReader
 from orgsight.ingestion.connector import SourceReadFailed
 from tests.adapters.fake_github import FakeGitHub, in_turn, json_answer, refusal
+from tests.ingestion.builders import REPO
 
 QUERY = "query($cursor: String) { repository { issues { nodes { id } } } }"
 SUBJECT = "issues of o/n"
@@ -42,15 +43,16 @@ def test_a_failure_on_a_later_page_raises_after_the_earlier_page_was_yielded():
     assert received == [first["data"]]
 
 
-def test_all_nodes_without_a_next_page_asks_nothing():
-    owner = {"id": "I_1", "comments": {"nodes": ["a"], "pageInfo": {"hasNextPage": False}}}
+def test_a_whole_connection_without_a_next_page_asks_nothing():
+    comments = {"nodes": ["a"], "pageInfo": {"hasNextPage": False}}
+    owner = {"id": "I_1", "comments": comments}
     github = FakeGitHub({})
 
-    assert reader_of(github).all_nodes(owner, ISSUE_COMMENTS) == ["a"]
+    assert reader_of(github).whole_connection(owner, ISSUE_COMMENTS) == comments
     assert github.requests == []
 
 
-def test_all_nodes_reads_the_rest_by_the_owners_id_from_its_end_cursor():
+def test_a_whole_connection_reads_the_rest_by_the_owners_id_from_its_end_cursor():
     owner = {
         "id": "I_1",
         "comments": {"nodes": ["a"], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}},
@@ -67,7 +69,7 @@ def test_all_nodes_reads_the_rest_by_the_owners_id_from_its_end_cursor():
     }
     github = FakeGitHub({"/graphql": json_answer(200, rest)})
 
-    assert reader_of(github).all_nodes(owner, ISSUE_COMMENTS) == ["a", "b"]
+    assert reader_of(github).whole_connection(owner, ISSUE_COMMENTS)["nodes"] == ["a", "b"]
     assert github.graphql_variables_asked() == [{"id": "I_1", "cursor": "c1"}]
 
 
@@ -89,4 +91,37 @@ def test_whole_connection_keeps_the_connections_page_info_and_holds_every_node()
     assert reader_of(github).whole_connection(owner, ISSUE_COMMENTS) == {
         "nodes": ["a", "b"],
         "pageInfo": page_info,
+    }
+
+
+def test_repo_items_yields_the_items_of_every_page_asked_of_the_repo():
+    first, second = (
+        page_of(["a"], "c1", has_next_page=True),
+        page_of(["b"], "c2", has_next_page=False),
+    )
+    github = FakeGitHub({"/graphql": in_turn(json_answer(200, first), json_answer(200, second))})
+
+    items = list(reader_of(github).repo_items(REPO, ItemsQuery("issues", QUERY)))
+
+    assert items == ["a", "b"]
+    assert github.graphql_variables_asked()[0] == {"owner": "pallets", "name": "markupsafe"}
+
+
+def test_with_whole_connections_completes_each_connection_named():
+    comments = {"nodes": ["a"], "pageInfo": {"hasNextPage": False}}
+    first_reviews = {"nodes": ["r1"], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+    owner = {"id": "PR_1", "number": 7, "comments": comments, "reviews": first_reviews}
+    rest = {
+        "data": {
+            "node": {
+                "reviews": {"nodes": ["r2"], "pageInfo": {"hasNextPage": False, "endCursor": "c2"}}
+            }
+        }
+    }
+    github = FakeGitHub({"/graphql": json_answer(200, rest)})
+
+    completed = reader_of(github).with_whole_connections(owner, ISSUE_COMMENTS, REVIEWS)
+
+    assert completed == owner | {
+        "reviews": {"nodes": ["r1", "r2"], "pageInfo": first_reviews["pageInfo"]}
     }
