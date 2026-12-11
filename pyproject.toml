@@ -7,8 +7,12 @@ authors = [{ name = "Ayman Kastali" }]
 requires-python = ">=3.14"
 dependencies = [
     "en-core-web-lg",
+    "githubkit>=0.17.1",
+    "hishel[httpx2]>=1.4.0",
+    "httpx2>=2.18.1",
     "markdown-it-py>=4.3.0",
     "presidio-analyzer>=2.2.366",
+    "pydantic>=2.14.4",
     "spacy>=3.8.18,<3.9",  # en_core_web_lg 3.8.0 works only with spaCy 3.8
     "tree-sitter>=0.27.0",
     "tree-sitter-go>=0.25.0",
@@ -79,6 +83,9 @@ type = "forbidden"
 source_modules = ["orgsight.ingestion", "orgsight.answering", "orgsight.evaluation"]
 forbidden_modules = [
     "githubkit",
+    "httpx",
+    "httpx2",
+    "pydantic",
     "anthropic",
     "ollama",
     "qdrant_client",
