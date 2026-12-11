@@ -8,6 +8,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import overload
 
 import pydantic
 from githubkit.exception import GitHubException, RateLimitExceeded, RequestFailed, RequestTimeout
@@ -22,6 +23,16 @@ class GitHubRefusal:
     """GitHub answered with an error status the caller said it expects."""
 
     status: int
+
+
+@overload
+def ask_github[T](subject: str, request: Callable[[], T]) -> T: ...
+
+
+@overload
+def ask_github[T](
+    subject: str, request: Callable[[], T], *, expected_refusals: frozenset[int]
+) -> T | GitHubRefusal: ...
 
 
 def ask_github[T](

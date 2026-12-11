@@ -5,14 +5,18 @@ import io
 import tarfile
 import zlib
 from collections.abc import Iterator
+from typing import override
 from urllib.parse import quote
 
+from githubkit import GitHub
+
+from orgsight.adapters.github_read_failure import GitHubRefusal, ask_github
 from orgsight.adapters.indexed_code_files import (
     is_indexed_content,
     is_indexed_path,
     is_indexed_size,
 )
-from orgsight.ingestion.connector import SourceReadFailed
+from orgsight.ingestion.connector import Connector, SourceReadFailed
 from orgsight.ingestion.source_document import (
     DocumentMetadata,
     DocumentState,
@@ -22,9 +26,53 @@ from orgsight.ingestion.source_document import (
     SourceDocumentRef,
 )
 
+EMPTY_REPO_STATUS = 409
+ONLY_THE_NEWEST = 1
 UNREADABLE_ARCHIVE_ERRORS = (OSError, EOFError, zlib.error, tarfile.TarError)
 UNCOMPRESSED_TAR_MODE = "r:"
 FOLDER_SEPARATOR = "/"
+
+
+class GitHubCodeConnector(Connector):
+    """Reads the files of a repo's default branch at its newest commit."""
+
+    source = Source.CODE
+
+    def __init__(self, client: GitHub) -> None:
+        self._client = client
+
+    @override
+    def read(self, repo: Repo) -> Iterator[SourceDocument]:
+        for sha in self._newest_commit_shas(repo):
+            # The archive is asked for by SHA, not branch, so a push in between cannot make the
+            # text and the version disagree.
+            yield from code_documents_from_archive(repo, sha, self._archive(repo, sha))
+
+    def _newest_commit_shas(self, repo: Repo) -> list[str]:
+        """At most one: the SHA of the default branch's newest commit; none for an empty repo."""
+        commits = ask_github(
+            code_subject(repo),
+            lambda: (
+                self._client.rest.repos.list_commits(
+                    repo.owner, repo.name, per_page=ONLY_THE_NEWEST
+                ).parsed_data
+            ),
+            expected_refusals=frozenset({EMPTY_REPO_STATUS}),
+        )
+        if isinstance(commits, GitHubRefusal):
+            return []
+        return [commit.sha for commit in commits]
+
+    def _archive(self, repo: Repo, sha: str) -> bytes:
+        archive = ask_github(
+            code_subject(repo),
+            lambda: (
+                self._client.rest.repos.download_tarball_archive(repo.owner, repo.name, sha).content
+            ),
+        )
+        if isinstance(archive, GitHubRefusal):
+            raise SourceReadFailed(f"{code_subject(repo)}: GitHub answered {archive.status}")
+        return archive
 
 
 def code_documents_from_archive(repo: Repo, sha: str, archive: bytes) -> Iterator[SourceDocument]:
