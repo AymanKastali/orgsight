@@ -23,3 +23,8 @@ each passing the previous page's `endCursor` as `$cursor`, until the page that
 holds #438 (a review with a body and three review threads): page 16, holding
 #418 to #439. The cursor passed for it is the 15th page's `endCursor`, given
 above.
+
+The page was recorded again on 2026-12-11, with the same cursor, after `state`
+was added to the review thread comments' fields. Apart from the new field, the
+answer was the same as the first recording. Every recorded thread comment has
+`state: SUBMITTED`, so the tests set `PENDING` on a deep copy.

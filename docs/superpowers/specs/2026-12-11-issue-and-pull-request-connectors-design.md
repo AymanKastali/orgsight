@@ -106,6 +106,8 @@ with these rules:
 - A review with an empty body is skipped: it is only the envelope of
   inline comments, which the review threads already hold.
 - A `PENDING` review is skipped (see anti-goals).
+- A pending review's inline comments are skipped too (`state: PENDING` on the thread
+  comment).
 - `Comment` gains an optional verdict, `ReviewVerdict` (`APPROVED`,
   `CHANGES_REQUESTED`, `COMMENTED`), `None` for a plain comment. A
   `DISMISSED` review keeps its text with the verdict `COMMENTED`: the

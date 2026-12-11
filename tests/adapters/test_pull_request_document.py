@@ -215,3 +215,37 @@ def test_a_bots_pull_request_gives_no_document():
     assert BOTS_CLOSED_PULL_REQUEST["author"]["__typename"] == "Bot"
 
     assert pull_request_document(REPO, BOTS_CLOSED_PULL_REQUEST) is None
+
+
+def test_a_pending_thread_comment_is_skipped():
+    pull_request = edited_copy_of(OPEN_PULL_REQUEST_WITH_A_REVIEW_SUMMARY)
+    thread = pull_request["reviewThreads"]["nodes"][THREAD_OF_THREE_COMMENTS]
+    first, pending, last = thread["comments"]["nodes"]
+    pending["state"] = "PENDING"
+
+    document = document_of(pull_request)
+
+    assert document.review_threads[THREAD_OF_THREE_COMMENTS].comments == (
+        comment_of(first),
+        comment_of(last),
+    )
+
+
+def test_a_thread_of_only_pending_comments_is_dropped():
+    pull_request = edited_copy_of(OPEN_PULL_REQUEST_WITH_A_REVIEW_SUMMARY)
+    threads = pull_request["reviewThreads"]["nodes"]
+    for comment in threads[0]["comments"]["nodes"]:
+        comment["state"] = "PENDING"
+
+    document = document_of(pull_request)
+
+    assert [thread.path for thread in document.review_threads] == [
+        thread["path"] for thread in threads[1:]
+    ]
+
+
+def test_a_review_in_a_state_github_adds_later_is_commented():
+    pull_request = edited_copy_of(OPEN_PULL_REQUEST_WITH_A_REVIEW_SUMMARY)
+    pull_request["reviews"]["nodes"][REVIEW_WITH_A_BODY]["state"] = "A_STATE_ADDED_LATER"
+
+    assert review_verdicts(pull_request) == [ReviewVerdict.COMMENTED]

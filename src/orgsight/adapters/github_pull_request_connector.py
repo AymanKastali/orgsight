@@ -32,7 +32,8 @@ from orgsight.ingestion.source_document import (
 )
 
 _PENDING = "PENDING"
-# A dismissed review's verdict was withdrawn; the reasoning it gave was not.
+# A dismissed review's verdict was withdrawn; the reasoning it gave was not. A state GitHub
+# adds later reads as COMMENTED, the verdict that claims nothing.
 _VERDICT_OF_REVIEW_STATE = {
     "APPROVED": ReviewVerdict.APPROVED,
     "CHANGES_REQUESTED": ReviewVerdict.CHANGES_REQUESTED,
@@ -94,7 +95,7 @@ def _comments_and_review_summaries(pull_request: dict[str, Any]) -> tuple[Commen
         for comment in without_bots(pull_request["comments"]["nodes"])
     ]
     review_summaries = [
-        (review["createdAt"], comment_from(review, _VERDICT_OF_REVIEW_STATE[review["state"]]))
+        (review["createdAt"], comment_from(review, _verdict(review)))
         for review in without_bots(pull_request["reviews"]["nodes"])
         if _has_a_summary(review)
     ]
@@ -108,13 +109,22 @@ def _has_a_summary(review: dict[str, Any]) -> bool:
     return bool(review["body"].strip()) and review["state"] != _PENDING
 
 
+def _verdict(review: dict[str, Any]) -> ReviewVerdict:
+    return _VERDICT_OF_REVIEW_STATE.get(review["state"], ReviewVerdict.COMMENTED)
+
+
 def _review_threads(threads: list[dict[str, Any]]) -> tuple[ReviewThread, ...]:
-    """Every thread with a comment by a person."""
+    """Every thread with a submitted comment by a person."""
     return tuple(
         ReviewThread(thread["path"], _diff_hunk(thread), comments)
         for thread in threads
-        if (comments := people_comments(thread["comments"]["nodes"]))
+        if (comments := people_comments(_submitted(thread["comments"]["nodes"])))
     )
+
+
+def _submitted(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Leaves out the inline comments of a pending review, which only its author can see."""
+    return [comment for comment in comments if comment["state"] != _PENDING]
 
 
 def _diff_hunk(thread: dict[str, Any]) -> str:

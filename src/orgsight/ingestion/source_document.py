@@ -134,6 +134,9 @@ class DocumentMetadata:
 
 
 class ReviewVerdict(StrEnum):
+    """COMMENTED is a review submitted without approving or requesting changes, unlike a plain
+    comment, whose verdict is None."""
+
     APPROVED = "approved"
     CHANGES_REQUESTED = "changes_requested"
     COMMENTED = "commented"

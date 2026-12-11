@@ -47,7 +47,7 @@ REVIEWS = Connection(
     "PullRequest", "reviews", f"{_AUTHOR} body url state createdAt", first_page_size=20
 )
 THREAD_COMMENTS = Connection(
-    "PullRequestReviewThread", "comments", f"{_COMMENT_FIELDS} diffHunk", first_page_size=20
+    "PullRequestReviewThread", "comments", f"{_COMMENT_FIELDS} diffHunk state", first_page_size=20
 )
 REVIEW_THREADS = Connection(
     "PullRequest",
