@@ -1,0 +1,229 @@
+{
+  "data": {
+    "repository": {
+      "pullRequests": {
+        "nodes": [
+          {
+            "id": "MDExOlB1bGxSZXF1ZXN0NzU3OTE=",
+            "number": 2,
+            "title": "PyPy Compatibility",
+            "url": "https://github.com/pallets/markupsafe/pull/2",
+            "body": "Hi mitsuhiko,\n\nI'm currently trying out Pyramid on top of PyPy, everything worked alright, however your module's C code is incompatible with PyPy's C API. Luckily the fix is trivial, and should result in identical code after preprocessing. I made the necessary changes to markupsafe (I need to add support for Py_UNICODE_COPY in PyPy before it will work there). It's such a trivial change it's unlikely to have broken anything, but for whatever it's worth, it still passes all of the tests.\n\nCheers,\n    Dan\n",
+            "state": "CLOSED",
+            "createdAt": "2011-02-17T22:10:48Z",
+            "updatedAt": "2020-11-25T04:38:10Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "Pulled and released. Thanks\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/2#issuecomment-783725",
+                  "createdAt": "2011-02-17T22:19:51Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOAAv1bQ=="
+              }
+            },
+            "reviews": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            }
+          },
+          {
+            "id": "MDExOlB1bGxSZXF1ZXN0MTcxMTE0",
+            "number": 3,
+            "title": "Small fix for installation problems under Win 64bit",
+            "url": "https://github.com/pallets/markupsafe/pull/3",
+            "body": "I have noticed several times that Windows installations of Python packages failed because they had MarkupSafe as dependency, but there were no Windows binaries for MarkupSafe on PyPI, and the Windows machine had no compiler installed.\n\nActually this should not happen because you made provisions in the setup.py file to silently ignore a missing compiler and skip compiling the extension in this case, but this never worked on any of my machines, because they always throw a ValueError instead of one of the exceptions you are catching in the setup.py file (see http://bugs.python.org/issue7511 - seems to happen on 64 bit Win only). So I suggest catching this ValueError in addition to the other exceptions.\n\nI can also create Win 32 and 64bit eggs for Py 2.6 and 2.7 for uploading to PyPi if you like.\n",
+            "state": "MERGED",
+            "createdAt": "2011-06-04T17:34:42Z",
+            "updatedAt": "2020-11-25T04:38:16Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "reviews": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            }
+          },
+          {
+            "id": "MDExOlB1bGxSZXF1ZXN0MTczMzAxMg==",
+            "number": 7,
+            "title": "idempotent unescape",
+            "url": "https://github.com/pallets/markupsafe/pull/7",
+            "body": "If we examine the XML spec for entities, we find that ampersand and\nspace are not allowed characters in an entity name. I've also modified\nthe unescape function to not modify unexpected inputs (such as &foo;).\nThis is a common best practice when dealing with layered systems.\n\nhttp://www.w3.org/TR/REC-xml/#sec-references\n\nEntityRef   ::=   '&' Name ';'\nName   ::=   NameStartChar (NameChar)*\nNameChar   ::=   NameStartChar | \"-\" | \".\" | [0-9] | #xB7 | [#x0300-#x036F] | [#x203F-#x2040]\nNameStartChar   ::=   \":\" | [A-Z] | \"_\" | [a-z] | [#xC0-#xD6] | [#xD8-#xF6] | [#xF8-#x2FF] | [#x370-#x37D] | [#x37F-#x1FFF] | [#x200C-#x200D] | [#x2070-#x218F] | [#x2C00-#x2FEF] | [#x3001-#xD7FF] | [#xF900-#xFDCF] | [#xFDF0-#xFFFD] | [#x10000-#xEFFFF]\n",
+            "state": "CLOSED",
+            "createdAt": "2012-07-06T15:38:16Z",
+            "updatedAt": "2020-11-25T04:38:10Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Ping, one month.\n\nWe've been using this in production for a while now. It seems solid.\n\n--- ETA:\nWe've been using this \"idempotent escape\" patch, without my previous \"subclassing fixes\" changes, apparently.\nThere were some bugs added in that change, which i've fixed (and added tests for) below.\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/7#issuecomment-7437242",
+                  "createdAt": "2012-08-01T19:25:02Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "I've been using this fully-merged version for the past month. It seems solid. Please consider pullling.\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/7#issuecomment-8111023",
+                  "createdAt": "2012-08-28T23:40:29Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "ping: one month\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/7#issuecomment-8899828",
+                  "createdAt": "2012-09-26T18:21:48Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "ping: one year.\n\nThe \"fix bugs. plug testing holes.\" commit is really essential for correctness.\n\n30a9f49\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/7#issuecomment-30103677",
+                  "createdAt": "2013-12-09T03:36:29Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "I'm going to resubmit this as two independent requests, rebased on your master.\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/7#issuecomment-30461169",
+                  "createdAt": "2013-12-12T20:59:26Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOAdDM8Q=="
+              }
+            },
+            "reviews": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            }
+          },
+          {
+            "id": "MDExOlB1bGxSZXF1ZXN0MTA3ODMyNTY=",
+            "number": 20,
+            "title": "idempotent unescape",
+            "url": "https://github.com/pallets/markupsafe/pull/20",
+            "body": "I added a failing test. Note that the current implementation deletes the middle portion of the text.\n\n```\n======================================================================\nFAIL: test_unescape (markupsafe.tests.MarkupTestCase)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/nail/home/buck/trees/theirs/markupsafe/markupsafe/tests.py\", line 71, in test_unescape\n    Markup(\"jack & tavi are cooler than mike &amp; russ\").unescape()\nAssertionError: jack  russ\n\n----------------------------------------------------------------------\nRan 13 tests in 0.181s\n```\n\nAltering the regex fixes this issue.\nSecondarily, the current implemetation will delete anything that _looks_ like an html entity but is not:\n\n```\n======================================================================\nFAIL: test_unescape (markupsafe.tests.MarkupTestCase)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/nail/home/buck/trees/theirs/markupsafe/markupsafe/tests.py\", line 78, in test_unescape\n    assert expected == once == twice, (once, twice)\nAssertionError: (u'&foo;', u'')\n\n----------------------------------------------------------------------\nRan 13 tests in 0.171s\n```\n",
+            "state": "MERGED",
+            "createdAt": "2013-12-12T21:03:06Z",
+            "updatedAt": "2020-11-25T04:38:06Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "+1, this more closely matches HTML5 semantics, and won't eat massive chunks of a document when someone forgot to escape a `&` in a URL\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/20#issuecomment-32232602",
+                  "createdAt": "2014-01-14T02:03:06Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Ping.  It's been two years since i first proposed this change (https://github.com/mitsuhiko/markupsafe/pull/7).\n\nIn that time, yelp.com has been using this patch with good results.\n",
+                  "url": "https://github.com/pallets/markupsafe/pull/20#issuecomment-40727777",
+                  "createdAt": "2014-04-17T15:35:35Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOAm104Q=="
+              }
+            },
+            "reviews": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAxNS0wNy0xNFQyMDowNzo1MlrOAmGwUg=="
+        }
+      }
+    }
+  }
+}
