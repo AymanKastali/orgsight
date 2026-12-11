@@ -4,6 +4,7 @@ import pytest
 
 from orgsight.ingestion.chunk import LineRange
 from orgsight.ingestion.chunking import MAX_CHUNK_CHARACTERS, InvalidOutline, chunk_document
+from orgsight.ingestion.source_document import Comment, ReviewVerdict
 from tests.ingestion.builders import (
     a_code_document,
     a_comment,
@@ -261,6 +262,24 @@ def test_a_pull_request_is_body_then_review_threads_then_comments():
         f"{heading}\n\nReview of src/app.py:\n+ retries = 3\n\noctocat commented:\nWhy three?"
     )
     assert comments.text == f"{heading}\n\noctocat commented:\nLooks good."
+
+
+@pytest.mark.parametrize(
+    ("verdict", "opening"),
+    [
+        (ReviewVerdict.CHANGES_REQUESTED, "alice requested changes:\n"),
+        (ReviewVerdict.APPROVED, "alice approved:\n"),
+        (ReviewVerdict.COMMENTED, "alice reviewed:\n"),
+        (None, "alice commented:\n"),
+    ],
+)
+def test_a_comment_opens_with_its_author_and_verdict(verdict, opening):
+    permalink = "https://github.com/pallets/markupsafe/pull/1#pullrequestreview-5"
+    comment = Comment("alice", "This leaks the token.", permalink, verdict=verdict)
+
+    _, comments = chunk_document(a_pull_request_document(comments=(comment,)), NO_SECTIONS)
+
+    assert f"{opening}This leaks the token." in comments.text
 
 
 def test_each_review_thread_is_its_own_chunk():

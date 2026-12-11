@@ -13,6 +13,7 @@ from orgsight.ingestion.source_document import (
     Comment,
     DocumentMetadata,
     ReviewThread,
+    ReviewVerdict,
     SourceDocument,
 )
 
@@ -21,6 +22,13 @@ from orgsight.ingestion.source_document import (
 MAX_CHUNK_CHARACTERS = 6_000
 
 PARAGRAPH_SEPARATOR = "\n\n"
+
+_VERB_BY_VERDICT: dict[ReviewVerdict | None, str] = {
+    None: "commented",
+    ReviewVerdict.APPROVED: "approved",
+    ReviewVerdict.CHANGES_REQUESTED: "requested changes",
+    ReviewVerdict.COMMENTED: "reviewed",
+}
 
 
 class CodeOutline(Protocol):
@@ -169,7 +177,8 @@ def _thread_texts(thread: ReviewThread) -> list[_LinkedText]:
 
 
 def _comment_text(comment: Comment) -> _LinkedText:
-    return _LinkedText(f"{comment.author_login} commented:\n{comment.text}", comment.permalink)
+    verb = _VERB_BY_VERDICT[comment.verdict]
+    return _LinkedText(f"{comment.author_login} {verb}:\n{comment.text}", comment.permalink)
 
 
 def _prose_excerpts(texts: Iterable[_LinkedText], room: int) -> Iterator[_Excerpt]:
