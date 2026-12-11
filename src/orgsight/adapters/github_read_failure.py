@@ -15,6 +15,7 @@ from githubkit.exception import (
     GitHubException,
     GraphQLError,
     GraphQLFailed,
+    GraphQLPaginationError,
     RateLimitExceeded,
     RequestFailed,
     RequestTimeout,
@@ -24,6 +25,7 @@ from orgsight.ingestion.connector import SourceReadFailed
 
 SECONDS_PER_MINUTE = 60
 UNKNOWN_ERROR_CODE = "UNKNOWN"
+NETWORK_ERROR = "network error"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,7 +68,7 @@ def ask_github[T](
     except GraphQLError as error:
         cause = _graphql_cause(error)
     except GitHubException:
-        cause = "network error"
+        cause = NETWORK_ERROR
     except pydantic.ValidationError:
         cause = "an answer that could not be read"
     # Raised outside the except blocks so it chains to nothing.
@@ -81,7 +83,9 @@ def _rate_limit_cause(retry_after: timedelta) -> str:
 def _graphql_cause(error: GraphQLError) -> str:
     if isinstance(error, GraphQLFailed):
         return _refused_query_cause(error)
-    return "GitHub's answer could not be paged"
+    if isinstance(error, GraphQLPaginationError):
+        return "GitHub's answer could not be paged"
+    return NETWORK_ERROR
 
 
 def _refused_query_cause(error: GraphQLFailed) -> str:

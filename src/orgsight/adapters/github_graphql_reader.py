@@ -35,5 +35,5 @@ class GraphQLReader:
         self, owner_id: str, connection: Connection, page: dict[str, Any]
     ) -> Iterator[dict[str, Any]]:
         variables = {"id": owner_id, "cursor": page["pageInfo"]["endCursor"]}
-        for data in self.pages(connection.rest_query(), variables):
+        for data in self.pages(connection.follow_up_query(), variables):
             yield from data["node"][connection.name]["nodes"]
