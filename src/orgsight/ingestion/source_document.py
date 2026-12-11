@@ -133,11 +133,23 @@ class DocumentMetadata:
         return self.ref.path
 
 
+class ReviewVerdict(StrEnum):
+    """COMMENTED is a review submitted without approving or requesting changes, unlike a plain
+    comment, whose verdict is None."""
+
+    APPROVED = "approved"
+    CHANGES_REQUESTED = "changes_requested"
+    COMMENTED = "commented"
+
+
 @dataclass(frozen=True, slots=True)
 class Comment:
+    """A comment, or, with a verdict, the summary of a review."""
+
     author_login: str
     text: str
     permalink: str
+    verdict: ReviewVerdict | None = None
 
 
 @dataclass(frozen=True, slots=True)

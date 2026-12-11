@@ -11,7 +11,7 @@ changes, rename it in the code too.
 | **Connector** | The adapter that reads one Source from GitHub and emits SourceDocuments. The only place GitHub's API shapes appear. | fetcher, crawler, loader |
 | **SourceDocument** | One item from a Source in OrgSight's common shape: text, permalink, repo, author, timestamps and version (commit SHA or `updated_at`). | record, payload, doc |
 | **SourceDocument ref** | The text that names one SourceDocument: `owner/name:path` for code, `owner/name#123` for an issue or pull request. Golden questions name their expected Evidence with it. | id, key |
-| **Comment** | One comment on an issue or pull request, with its author login and permalink. Bot comments are not read. | note, reply |
+| **Comment** | One comment on an issue or pull request, or a review summary with its verdict, with its author login and permalink. Bot comments are not read. | note, reply |
 | **Review thread** | The review comments on one diff hunk of a pull request, kept with the hunk and its file path. | review comment chain |
 | **Sync** | Bringing the index up to date with GitHub. A *webhook sync* handles one event; a *reconciliation sync* walks a Source to repair missed events. | crawl, refresh |
 | **Sync cursor** | The per-Source position a reconciliation sync resumes from. Stored in Postgres. | checkpoint, offset |

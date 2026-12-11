@@ -1,0 +1,468 @@
+{
+  "data": {
+    "repository": {
+      "pullRequests": {
+        "nodes": [
+          {
+            "id": "PR_kwDOAAs0JM5lAywq",
+            "number": 418,
+            "title": "Fix for spurious whitespace in striptags output",
+            "url": "https://github.com/pallets/markupsafe/pull/418",
+            "body": "This PR restores order of operations in Markup.striptags.\r\n\r\nPrior to 2.1.4, the order of operations in striptags was:\r\n1. strip comments\r\n2. strip tags\r\n3. coalesce whitespace\r\n\r\nIn 2.1.4 the order changed to:\r\n1. coalesce whitespace\r\n2. strip comments\r\n3. strip tags\r\n\r\nAs a result extra spaces were introduced in the output in cases where whitespace was separated from more whitespace by a tag or comment.\r\n\r\n<!--\r\nLink to relevant issues or previous PRs, one per line. Use \"fixes\" to\r\nautomatically close an issue.\r\n-->\r\n\r\n- fixes #417\r\n\r\n<!--\r\nEnsure each step in CONTRIBUTING.rst is complete by adding an \"x\" to\r\neach box below.\r\n\r\nIf only docs were changed, these aren't relevant and can be removed.\r\n-->\r\n\r\nChecklist:\r\n\r\n- [x] Add tests that demonstrate the correct behavior of the change. Tests should fail without the change.\r\n- [n/a] Add or update relevant docs, in the docs folder and in code.\r\n- [x] Add an entry in `CHANGES.rst` summarizing the change and linking to the issue.\r\n- [n/a] Add `.. versionchanged::` entries in any relevant code docs.\r\n- [x] Run `pre-commit` hooks and fix any issues.\r\n- [x] Run `pytest` and `tox`, no tests failed.\r\n",
+            "state": "MERGED",
+            "createdAt": "2024-01-25T01:12:51Z",
+            "updatedAt": "2024-02-17T00:04:10Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Thank you, @a-maintainer!",
+                  "url": "https://github.com/pallets/markupsafe/pull/418#issuecomment-1924464351",
+                  "createdAt": "2024-02-02T18:34:31Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOcrT-3w=="
+              }
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/418#pullrequestreview-1843117631",
+                  "state": "COMMENTED",
+                  "createdAt": "2024-01-25T08:37:57Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/418#pullrequestreview-1844266028",
+                  "state": "COMMENTED",
+                  "createdAt": "2024-01-25T17:15:38Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/418#pullrequestreview-1845548616",
+                  "state": "COMMENTED",
+                  "createdAt": "2024-01-26T11:02:27Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpO0MjAyNC0wMS0yNlQxMTowMjoyN1q0MjAyNC0wMS0yNlQxMTowMjoyN1rObgDWSA=="
+              }
+            },
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "id": "PRRT_kwDOAAs0JM430zhx",
+                  "path": "tests/test_markupsafe.py",
+                  "comments": {
+                    "nodes": [
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-contributor"
+                        },
+                        "body": "Maybe not replace the original `outer` and inner comment lines, but add the new lines (those which are with extra whitespace) in addition to them? It should increase the coverage a bit.",
+                        "url": "https://github.com/pallets/markupsafe/pull/418#discussion_r1466015917",
+                        "createdAt": "2024-01-25T08:37:57Z",
+                        "diffHunk": "@@ -80,12 +80,13 @@ def test_escaping(escape: TPEscape) -> None:\n     assert escape(\"\\\"<>&'\") == \"&#34;&lt;&gt;&amp;&#39;\"\n     assert (\n         Markup(\n-            \"<!-- outer comment -->\"\n+            \" <!-- outer comment with leading and trailing whitespace -->\\n\"\n             \"<em>Foo &amp; Bar\"\n-            \"<!-- inner comment about <em> -->\"\n+            \" <!-- inner comment about <em> --> \"",
+                        "state": "SUBMITTED"
+                      },
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-contributor"
+                        },
+                        "body": "Maybe, I guess. :wink:\r\nI didn't want to add to the verbosity and was going for minimal changes to exercise the issue in question.\r\n(I'm not sure what \"coverage\" is being referred to.  I don't think adding more comments to the test input would increase line or branch coverage.)\r\n\r\nI don't have strong feelings here, and am happy to go with whatever the consensus is.\r\n",
+                        "url": "https://github.com/pallets/markupsafe/pull/418#discussion_r1466695719",
+                        "createdAt": "2024-01-25T17:15:38Z",
+                        "diffHunk": "@@ -80,12 +80,13 @@ def test_escaping(escape: TPEscape) -> None:\n     assert escape(\"\\\"<>&'\") == \"&#34;&lt;&gt;&amp;&#39;\"\n     assert (\n         Markup(\n-            \"<!-- outer comment -->\"\n+            \" <!-- outer comment with leading and trailing whitespace -->\\n\"\n             \"<em>Foo &amp; Bar\"\n-            \"<!-- inner comment about <em> -->\"\n+            \" <!-- inner comment about <em> --> \"",
+                        "state": "SUBMITTED"
+                      },
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-contributor"
+                        },
+                        "body": "By \"coverage\" I meant exercising both the case when a comment is surrounded by spaces and when it's not. Though I'm not really sure that this is really needed. :) Maybe maintainers will have an opinion here. As for me,  it's fine in either case.\r\nThanks.",
+                        "url": "https://github.com/pallets/markupsafe/pull/418#discussion_r1467519500",
+                        "createdAt": "2024-01-26T11:02:27Z",
+                        "diffHunk": "@@ -80,12 +80,13 @@ def test_escaping(escape: TPEscape) -> None:\n     assert escape(\"\\\"<>&'\") == \"&#34;&lt;&gt;&amp;&#39;\"\n     assert (\n         Markup(\n-            \"<!-- outer comment -->\"\n+            \" <!-- outer comment with leading and trailing whitespace -->\\n\"\n             \"<em>Foo &amp; Bar\"\n-            \"<!-- inner comment about <em> -->\"\n+            \" <!-- inner comment about <em> --> \"",
+                        "state": "SUBMITTED"
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "Y3Vyc29yOnYyOpK0MjAyNC0wMS0yNlQxMTowMjoyN1rOV3iSDA=="
+                    }
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpK0MjAyNC0wMS0yNVQwODozNzo1N1rON9M4cQ=="
+              }
+            }
+          },
+          {
+            "id": "PR_kwDOAAs0JM5lsjib",
+            "number": 420,
+            "title": "Bump the github-actions group with 5 updates",
+            "url": "https://github.com/pallets/markupsafe/pull/420",
+            "body": "Bumps the github-actions group with 5 updates:",
+            "state": "CLOSED",
+            "createdAt": "2024-02-01T12:40:26Z",
+            "updatedAt": "2024-04-06T22:38:26Z",
+            "author": {
+              "__typename": "Bot",
+              "login": "dependabot"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "@dependabot ignore actions/upload-artifact major version",
+                  "url": "https://github.com/pallets/markupsafe/pull/420#issuecomment-1924070506",
+                  "createdAt": "2024-02-02T15:09:35Z"
+                },
+                {
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "dependabot"
+                  },
+                  "body": "This option isn't available on git dependencies, as Dependabot currently stores their SHA rather than their version.\n\nIf you'd like to ignore all updates for this dependency just reply `@dependabot ignore this dependency`.",
+                  "url": "https://github.com/pallets/markupsafe/pull/420#issuecomment-1924070597",
+                  "createdAt": "2024-02-02T15:09:37Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "@dependabot ignore actions/upload-artifact",
+                  "url": "https://github.com/pallets/markupsafe/pull/420#issuecomment-1924071882",
+                  "createdAt": "2024-02-02T15:10:11Z"
+                },
+                {
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "dependabot"
+                  },
+                  "body": "OK, I won't notify you about actions/upload-artifact again, unless you unignore it.",
+                  "url": "https://github.com/pallets/markupsafe/pull/420#issuecomment-1924071948",
+                  "createdAt": "2024-02-02T15:10:13Z"
+                },
+                {
+                  "author": {
+                    "__typename": "Bot",
+                    "login": "dependabot"
+                  },
+                  "body": "Looks like these dependencies are updatable in another way, so this is no longer needed.",
+                  "url": "https://github.com/pallets/markupsafe/pull/420#issuecomment-1924072798",
+                  "createdAt": "2024-02-02T15:10:46Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOcq8FXg=="
+              }
+            },
+            "reviews": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            },
+            "reviewThreads": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            }
+          },
+          {
+            "id": "PR_kwDOAAs0JM5taRf6",
+            "number": 438,
+            "title": "implement speedups with rust v2",
+            "url": "https://github.com/pallets/markupsafe/pull/438",
+            "body": "`pip install -e .` in a virtualenv should build src/markupsafe/_rust_speedups.???.so, assuming you have Rust installed.\r\n\r\n`python bench.py` to run all benchmarks, rust included. Here's the results on my machine:\r\n```\r\n$ python bench.py\r\n\r\nshort escape native: Mean +- std dev: 656 ns +- 12 ns\r\nshort escape speedups: Mean +- std dev: 417 ns +- 7 ns\r\nshort escape rust_speedups: Mean +- std dev: 522 ns +- 15 ns\r\n\r\nlong escape native: Mean +- std dev: 17.3 us +- 0.2 us\r\nlong escape speedups: Mean +- std dev: 7.79 us +- 0.14 us\r\nlong escape rust_speedups: Mean +- std dev: 6.71 us +- 0.08 us\r\n\r\nshort plain native: Mean +- std dev: 505 ns +- 9 ns\r\nshort plain speedups: Mean +- std dev: 349 ns +- 5 ns\r\nshort plain rust_speedups: Mean +- std dev: 401 ns +- 4 ns\r\n\r\nlong plain native: Mean +- std dev: 17.2 us +- 0.1 us\r\nlong plain speedups: Mean +- std dev: 7.77 us +- 0.10 us\r\nlong plain rust_speedups: Mean +- std dev: 6.73 us +- 0.15 us\r\n\r\nlong suffix native: Mean +- std dev: 134 us +- 1 us\r\nlong suffix speedups: Mean +- std dev: 131 us +- 1 us\r\nlong suffix rust_speedups: Mean +- std dev: 58.3 us +- 1.2 us\r\n\r\n```",
+            "state": "OPEN",
+            "createdAt": "2024-04-22T23:50:32Z",
+            "updatedAt": "2025-05-29T04:09:28Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "I'll have to run it on my machine for an exact comparison, but those are some good performance numbers compared to the C for the `long` benchmarks.",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2071196418",
+                  "createdAt": "2024-04-23T00:47:06Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Simplified the rust speedups to use a lookup table instead of relying on auto-vectorized simd. The advantages of this are that it's not as messy, doesn't use advanced rust features, doesn't use unsafe*, and slightly faster for the workloads in bench.py. I'm sure this still could be simd-accelerated, but not portably.\r\n\r\n*potentially eating the conversion cost if the PyString is stored as utf-16 or unicode 32-bit",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2319621886",
+                  "createdAt": "2024-08-30T01:22:29Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "@a-contributor thanks for looking at this. In #461 we're setting up wheel builds for 313 and 313t (free threading). Say we were to add the `features = [\"abi3\"]` suggestion you made above. How would we deal with the free threading build? Presumably, we'd offer an abi3 wheel, and then also a 313t wheel that's not abi3? How would we configure pyo3 and cibuildwheel to handle both of those?",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2395502312",
+                  "createdAt": "2024-10-06T16:40:15Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "For ease of use, currently at the moment if you have the `abi3` feature set but you're building on the freethreaded Python we'll ignore it and build for the freethreaded ABI. I understand in 3.14 there's possibility of a new stable abi which supports freethreading, so that might change in future.\r\n\r\nI am not super familiar with cibuildwheel configuration 🙈, though I assume that the Rust build would work the same way as building a freethreaded C wheel.",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2397809599",
+                  "createdAt": "2024-10-07T20:16:31Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Though note also that PyO3's freethreaded support is not complete yet / keeping me up at night / should drop soon-ish in our 0.23 release.",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2397810775",
+                  "createdAt": "2024-10-07T20:17:13Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "For what it's worth, we have now got good free-threading support in PyO3, and the abi3 / free-threaded interaction is as described; just build an abi3 wheel and a free-threaded wheel, and you're done.\r\n\r\nSee e.g. [support added in bcrypt](https://github.com/pyca/bcrypt/pull/955/files) which [also uses the abi3 feature](https://github.com/pyca/bcrypt/blob/77db0c3c85b77d5103a91f873ba0e46f8fa4a933/src/_bcrypt/Cargo.toml#L9).",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2668997976",
+                  "createdAt": "2025-02-19T15:31:47Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "Do you know if cibuildwheel is adding support as well? PyCA uses their own wheel building infrastructure, so it's not immediately clear how I would adapt their configuration.",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2669181653",
+                  "createdAt": "2025-02-19T16:39:43Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "https://cibuildwheel.pypa.io/en/stable/options Looks like there is an option for it, `CIBW_ENABLE=cpython-freethreading`",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#issuecomment-2669189301",
+                  "createdAt": "2025-02-19T16:42:41Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOnxiYtQ=="
+              }
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#pullrequestreview-2272864287",
+                  "state": "COMMENTED",
+                  "createdAt": "2024-08-30T15:54:10Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#pullrequestreview-2343941793",
+                  "state": "COMMENTED",
+                  "createdAt": "2024-10-02T19:51:00Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Yes, and [`setuptools-rust` tests building with `cibuildwheel`](https://github.com/PyO3/setuptools-rust/blob/e2c53f6f27bd1188bc6e5303cb66abfb7ce1b25f/.github/workflows/ci.yml#L341) (though not abi3 or free-threaded specifically, those should just work due to setuptools configuration, and we test them elsewhere in the suite).",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#pullrequestreview-2627473603",
+                  "state": "COMMENTED",
+                  "createdAt": "2025-02-19T17:11:24Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#pullrequestreview-2627658763",
+                  "state": "COMMENTED",
+                  "createdAt": "2025-02-19T18:30:02Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "",
+                  "url": "https://github.com/pallets/markupsafe/pull/438#pullrequestreview-2627713602",
+                  "state": "COMMENTED",
+                  "createdAt": "2025-02-19T18:56:47Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpO0MjAyNS0wMi0xOVQxODo1Njo0N1q0MjAyNS0wMi0xOVQxODo1Njo0N1rOnJ-6Qg=="
+              }
+            },
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "id": "PRRT_kwDOAAs0JM5CQYho",
+                  "path": "src/rust/src/lib.rs",
+                  "comments": {
+                    "nodes": [
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-maintainer"
+                        },
+                        "body": "This is cool to look at, and sort of visually explains what's going on. But is there a more compact way to do this, such as initializing the whole array to false then setting the five true values?",
+                        "url": "https://github.com/pallets/markupsafe/pull/438#discussion_r1739001440",
+                        "createdAt": "2024-08-30T15:54:10Z",
+                        "diffHunk": "@@ -0,0 +1,189 @@\n+use pyo3::prelude::*;\n+use pyo3::{types::PyString, PyResult, Python};\n+\n+static NEEDS_SANITIZE: [bool; 256] = {\n+    const __: bool = false;\n+    const XX: bool = true;\n+    [\n+        //  1   2   3   4   5   6   7   8   9   A   B   C   D   E   F\n+        __, __, __, __, __, __, __, __, __, __, __, __, __, __, __, __, // 0",
+                        "state": "SUBMITTED"
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "Y3Vyc29yOnYyOpK0MjAyNC0wOC0zMFQxNTo1NDoxMFrOZ6cOYA=="
+                    }
+                  }
+                },
+                {
+                  "id": "PRRT_kwDOAAs0JM5EBedQ",
+                  "path": "src/rust/Cargo.toml",
+                  "comments": {
+                    "nodes": [
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-contributor"
+                        },
+                        "body": "@a-maintainer I guess if you want abi3, can just enable the feature:\r\n\r\n```suggestion\r\npyo3 = { version = \"0.22.2\", features = [\"abi3\"] }\r\n```",
+                        "url": "https://github.com/pallets/markupsafe/pull/438#discussion_r1785145592",
+                        "createdAt": "2024-10-02T19:51:00Z",
+                        "diffHunk": "@@ -0,0 +1,15 @@\n+[package]\n+name = \"markupsafe-rust\"\n+version = \"0.1.0\"\n+edition = \"2021\"\n+publish = false\n+\n+[profile.release]\n+debug = true\n+\n+[dependencies]\n+pyo3 = \"0.22.2\"",
+                        "state": "SUBMITTED"
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "Y3Vyc29yOnYyOpK0MjAyNC0xMC0wMlQxOTo1MTowMFrOamco-A=="
+                    }
+                  }
+                },
+                {
+                  "id": "PRRT_kwDOAAs0JM5K6Qf5",
+                  "path": "setup.py",
+                  "comments": {
+                    "nodes": [
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-contributor"
+                        },
+                        "body": "FWIW we support `PyPy` and `GraalVM`, they _should_ just work in PyO3 for you (or it's a bug for us to resolve).",
+                        "url": "https://github.com/pallets/markupsafe/pull/438#discussion_r1962071646",
+                        "createdAt": "2025-02-19T17:11:25Z",
+                        "diffHunk": "@@ -1,84 +1,30 @@\n import os\n import platform\n-import sys\n \n from setuptools import Extension\n from setuptools import setup\n-from setuptools.command.build_ext import build_ext\n-from setuptools.errors import CCompilerError\n-from setuptools.errors import ExecError\n-from setuptools.errors import PlatformError\n+from setuptools_rust import RustExtension\n \n-ext_modules = [Extension(\"markupsafe._speedups\", [\"src/markupsafe/_speedups.c\"])]\n-\n-\n-class BuildFailed(Exception):\n-    pass\n-\n-\n-class ve_build_ext(build_ext):\n-    \"\"\"This class allows C extension building to fail.\"\"\"\n-\n-    def run(self):\n-        try:\n-            super().run()\n-        except PlatformError as e:\n-            raise BuildFailed() from e\n-\n-    def build_extension(self, ext):\n-        try:\n-            super().build_extension(ext)\n-        except (CCompilerError, ExecError, PlatformError) as e:\n-            raise BuildFailed() from e\n-        except ValueError as e:\n-            # this can happen on Windows 64 bit, see Python issue 7511\n-            if \"'path'\" in str(sys.exc_info()[1]):  # works with Python 2 and 3\n-                raise BuildFailed() from e\n-            raise\n-\n-\n-def run_setup(with_binary):\n-    setup(\n-        cmdclass={\"build_ext\": ve_build_ext},\n-        ext_modules=ext_modules if with_binary else [],\n-    )\n-\n-\n-def show_message(*lines):\n-    print(\"=\" * 74)\n-    for line in lines:\n-        print(line)\n-    print(\"=\" * 74)\n-\n-\n-supports_speedups = platform.python_implementation() not in {\n+if platform.python_implementation() not in {\n     \"PyPy\",\n     \"Jython\",\n     \"GraalVM\",",
+                        "state": "SUBMITTED"
+                      },
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-maintainer"
+                        },
+                        "body": "The reason we skip building for them is because the C extension version turned out to be slower than the pure Python version. Do you have any insight into whether this is the case for Rust? My understanding is that those implementations need to emulate Python's C API, which ends up being slower than the speedups their interpreters have.",
+                        "url": "https://github.com/pallets/markupsafe/pull/438#discussion_r1962181729",
+                        "createdAt": "2025-02-19T18:30:02Z",
+                        "diffHunk": "@@ -1,84 +1,30 @@\n import os\n import platform\n-import sys\n \n from setuptools import Extension\n from setuptools import setup\n-from setuptools.command.build_ext import build_ext\n-from setuptools.errors import CCompilerError\n-from setuptools.errors import ExecError\n-from setuptools.errors import PlatformError\n+from setuptools_rust import RustExtension\n \n-ext_modules = [Extension(\"markupsafe._speedups\", [\"src/markupsafe/_speedups.c\"])]\n-\n-\n-class BuildFailed(Exception):\n-    pass\n-\n-\n-class ve_build_ext(build_ext):\n-    \"\"\"This class allows C extension building to fail.\"\"\"\n-\n-    def run(self):\n-        try:\n-            super().run()\n-        except PlatformError as e:\n-            raise BuildFailed() from e\n-\n-    def build_extension(self, ext):\n-        try:\n-            super().build_extension(ext)\n-        except (CCompilerError, ExecError, PlatformError) as e:\n-            raise BuildFailed() from e\n-        except ValueError as e:\n-            # this can happen on Windows 64 bit, see Python issue 7511\n-            if \"'path'\" in str(sys.exc_info()[1]):  # works with Python 2 and 3\n-                raise BuildFailed() from e\n-            raise\n-\n-\n-def run_setup(with_binary):\n-    setup(\n-        cmdclass={\"build_ext\": ve_build_ext},\n-        ext_modules=ext_modules if with_binary else [],\n-    )\n-\n-\n-def show_message(*lines):\n-    print(\"=\" * 74)\n-    for line in lines:\n-        print(line)\n-    print(\"=\" * 74)\n-\n-\n-supports_speedups = platform.python_implementation() not in {\n+if platform.python_implementation() not in {\n     \"PyPy\",\n     \"Jython\",\n     \"GraalVM\",",
+                        "state": "SUBMITTED"
+                      },
+                      {
+                        "author": {
+                          "__typename": "User",
+                          "login": "a-contributor"
+                        },
+                        "body": "Ah, fair enough. Yes, Rust extensions are built atop the C API and rely on the same emulation / backdoors from their JITs.",
+                        "url": "https://github.com/pallets/markupsafe/pull/438#discussion_r1962215496",
+                        "createdAt": "2025-02-19T18:56:47Z",
+                        "diffHunk": "@@ -1,84 +1,30 @@\n import os\n import platform\n-import sys\n \n from setuptools import Extension\n from setuptools import setup\n-from setuptools.command.build_ext import build_ext\n-from setuptools.errors import CCompilerError\n-from setuptools.errors import ExecError\n-from setuptools.errors import PlatformError\n+from setuptools_rust import RustExtension\n \n-ext_modules = [Extension(\"markupsafe._speedups\", [\"src/markupsafe/_speedups.c\"])]\n-\n-\n-class BuildFailed(Exception):\n-    pass\n-\n-\n-class ve_build_ext(build_ext):\n-    \"\"\"This class allows C extension building to fail.\"\"\"\n-\n-    def run(self):\n-        try:\n-            super().run()\n-        except PlatformError as e:\n-            raise BuildFailed() from e\n-\n-    def build_extension(self, ext):\n-        try:\n-            super().build_extension(ext)\n-        except (CCompilerError, ExecError, PlatformError) as e:\n-            raise BuildFailed() from e\n-        except ValueError as e:\n-            # this can happen on Windows 64 bit, see Python issue 7511\n-            if \"'path'\" in str(sys.exc_info()[1]):  # works with Python 2 and 3\n-                raise BuildFailed() from e\n-            raise\n-\n-\n-def run_setup(with_binary):\n-    setup(\n-        cmdclass={\"build_ext\": ve_build_ext},\n-        ext_modules=ext_modules if with_binary else [],\n-    )\n-\n-\n-def show_message(*lines):\n-    print(\"=\" * 74)\n-    for line in lines:\n-        print(line)\n-    print(\"=\" * 74)\n-\n-\n-supports_speedups = platform.python_implementation() not in {\n+if platform.python_implementation() not in {\n     \"PyPy\",\n     \"Jython\",\n     \"GraalVM\",",
+                        "state": "SUBMITTED"
+                      }
+                    ],
+                    "pageInfo": {
+                      "hasNextPage": false,
+                      "endCursor": "Y3Vyc29yOnYyOpK0MjAyNS0wMi0xOVQxODo1Njo0N1rOdPUISA=="
+                    }
+                  }
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpK0MjAyNS0wMi0xOVQxNzoxMToyNVrOSukH-Q=="
+              }
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAyNC0wNC0yM1QyMzozODo0M1rObYhxdw=="
+        }
+      }
+    }
+  }
+}

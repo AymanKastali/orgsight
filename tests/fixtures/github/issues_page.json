@@ -1,0 +1,164 @@
+{
+  "data": {
+    "repository": {
+      "issues": {
+        "nodes": [
+          {
+            "id": "MDU6SXNzdWUzMDYwMjQ=",
+            "number": 1,
+            "title": "Markup.partition is broken",
+            "url": "https://github.com/pallets/markupsafe/issues/1",
+            "body": "```\n>>> Markup('abc__def').partition('__')\nTraceback (most recent call last):\n  File \"<stdin>\", line 1, in <module>\nTypeError: 'tuple' object is not callable\n```\n",
+            "state": "CLOSED",
+            "createdAt": "2010-09-07T15:22:46Z",
+            "updatedAt": "2020-11-25T04:37:56Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Fixed with 0.11.\nThanks\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/1#issuecomment-394753",
+                  "createdAt": "2010-09-08T07:41:36Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOAAYGAQ=="
+              }
+            }
+          },
+          {
+            "id": "MDU6SXNzdWUxMjc0MTMx",
+            "number": 5,
+            "title": "markupsafe/_speedups.c:214: fatal error: error writing to -: Broken pipe",
+            "url": "https://github.com/pallets/markupsafe/issues/5",
+            "body": "```\n% pip install MarkupSafe \nDownloading/unpacking MarkupSafe\n  Downloading MarkupSafe-0.15.tar.gz\n  Running setup.py egg_info for package MarkupSafe\nInstalling collected packages: MarkupSafe\n  Running setup.py install for MarkupSafe\n    building 'markupsafe._speedups' extension\n    gcc-4.2 -fno-strict-aliasing -fno-common -dynamic -DNDEBUG -g -fwrapv -Os -Wall -Wstrict-prototypes -DENABLE_DTRACE -arch i386 -arch ppc -arch x86_64 -pipe -I/System/Library/Frameworks/Python.framework/Versions/2.6/include/python2.6 -c markupsafe/_speedups.c -o build/temp.macosx-10.6-universal-2.6/markupsafe/_speedups.o\n    /usr/libexec/gcc/powerpc-apple-darwin10/4.2.1/as: assembler (/usr/bin/../libexec/gcc/darwin/ppc/as or /usr/bin/../local/libexec/gcc/darwin/ppc/as) for architecture ppc not installed\n    Installed assemblers are:\n    /usr/bin/../libexec/gcc/darwin/x86_64/as for architecture x86_64\n    /usr/bin/../libexec/gcc/darwin/i386/as for architecture i386\n    markupsafe/_speedups.c:214: fatal error: error writing to -: Broken pipe\n    compilation terminated.\n    lipo: can't open input file: /var/folders/MT/MTdESo89GBCaGM7Hevp5+E+++TI/-Tmp-//ccGEE6po.out (No such file or directory)\n    ==========================================================================\n    WARNING: The C extension could not be compiled, speedups are not enabled.\n    Failure information, if any, is above.\n    Retrying the build without the C extension now.\n\n    ==========================================================================\n    WARNING: The C extension could not be compiled, speedups are not enabled.\n    Plain-Python installation succeeded.\n    ==========================================================================\nSuccessfully installed MarkupSafe\nCleaning up...\n```\n",
+            "state": "CLOSED",
+            "createdAt": "2011-07-23T06:27:04Z",
+            "updatedAt": "2020-11-25T04:37:56Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "scratch that - stale pip\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/5#issuecomment-1636649",
+                  "createdAt": "2011-07-23T06:36:19Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "Also, even if it does not install the speedups it will still fall back to native Python :)\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/5#issuecomment-1636795",
+                  "createdAt": "2011-07-23T08:24:20Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOABj5uw=="
+              }
+            }
+          },
+          {
+            "id": "MDU6SXNzdWUyMTkxNjcxNg==",
+            "number": 18,
+            "title": "version info not available at runtime",
+            "url": "https://github.com/pallets/markupsafe/issues/18",
+            "body": "There doesn't seem to be any way to get information about the version of markupsafe  (e.g. version number) at runtime.\nUsually the version number of modules is available via a '**version**' attribute on the module object but such does not appear to exist.\n\nI need this version info so that my superinstaller can determine if the user already has the latest version of markupsafe.\n",
+            "state": "CLOSED",
+            "createdAt": "2013-10-31T18:37:06Z",
+            "updatedAt": "2020-11-25T04:26:18Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "I hadn't realized that the form submission software was using some sort of markup - it changed the double underscores in my reference to the version attribute to make it bold instead.\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/18#issuecomment-27513480",
+                  "createdAt": "2013-10-31T18:38:59Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-maintainer"
+                  },
+                  "body": "You can get the version from pgk_resources.\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/18#issuecomment-50480459",
+                  "createdAt": "2014-07-29T14:10:56Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "Perhaps you could explain more fully how to get the version number using 'pkg_resources'.\nAs far as I can see, 'pkg_resources' is useful for getting info about a package that is about to be installed.\n\nBut what I need is a way to find out the version number of the currently installed 'markupsafe'\nso I can indicate to the user if it is necessary to update to a more recent version.\n\nIt would be nice if 'markupsafe' would provide a 'version' string attribute - this is done by almost all Python modules. (underscore underscore version underscore underscore)\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/18#issuecomment-50501106",
+                  "createdAt": "2014-07-29T16:27:55Z"
+                },
+                {
+                  "author": {
+                    "__typename": "User",
+                    "login": "a-contributor"
+                  },
+                  "body": "> It would be nice if 'markupsafe' would provide a 'version' string attribute - this is done by almost all Python modules. (underscore underscore version underscore underscore)\n\nSeconded. A call to `markupsafe.__version__` should return the version of markupsafe. This is explicitly mentioned in the [version bookkeeping section](http://legacy.python.org/dev/peps/pep-0008/#version-bookkeeping) section of the [PEP 8](http://legacy.python.org/dev/peps/pep-0008/) style guide for Python code:\n\n> **Version Bookkeeping**\n> \n> If you have to have Subversion, CVS, or RCS crud in your source file, do it as follows.\n> \n> `__version__ = \"$Revision: 2132f8d8bcb4 $\"`\n> `# $Source$`\n> \n> These lines should be included after the module's docstring, before any other code, separated by a blank line above and below.\n",
+                  "url": "https://github.com/pallets/markupsafe/issues/18#issuecomment-53066312",
+                  "createdAt": "2014-08-22T14:23:57Z"
+                }
+              ],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": "Y3Vyc29yOnYyOpHOAym6SA=="
+              }
+            }
+          },
+          {
+            "id": "MDU6SXNzdWUxNTI3NjMyMDI=",
+            "number": 56,
+            "title": "'python setup.py register' needs running to update URL",
+            "url": "https://github.com/pallets/markupsafe/issues/56",
+            "body": "https://pypi.python.org/pypi/MarkupSafe has \"Home Page: http://github.com/a-maintainer/markupsafe\", but it's now https://github.com/pallets/markupsafe in `setup.py`: https://github.com/pallets/markupsafe/blob/master/setup.py#L82 . `python setup.py register` will update this.\n",
+            "state": "CLOSED",
+            "createdAt": "2016-05-03T12:37:52Z",
+            "updatedAt": "2020-11-25T04:26:10Z",
+            "author": {
+              "__typename": "User",
+              "login": "a-contributor"
+            },
+            "comments": {
+              "nodes": [],
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              }
+            }
+          }
+        ],
+        "pageInfo": {
+          "hasNextPage": true,
+          "endCursor": "Y3Vyc29yOnYyOpK0MjAxOC0wMi0xOFQwMjoyNjo1MFrOEcPvLA=="
+        }
+      }
+    }
+  }
+}

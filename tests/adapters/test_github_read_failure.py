@@ -1,3 +1,4 @@
+import time
 from typing import Any
 
 import httpx2
@@ -19,6 +20,7 @@ from tests.adapters.fake_github import (
 COMMITS = "/repos/pallets/markupsafe/commits"
 LONG_WAIT = {"retry-after": "600"}
 SUBJECT = "code of pallets/markupsafe"
+QUERY = "query { viewer { login } }"
 
 
 def ask(answer: Answer, expected_refusals: frozenset[int] = frozenset()) -> Any:
@@ -74,3 +76,47 @@ def test_a_rate_limit_is_never_an_expected_refusal():
 def test_a_rate_limit_failure_says_when_the_limit_resets():
     with pytest.raises(SourceReadFailed, match="10 minutes"):
         ask(refusal(429, LONG_WAIT))
+
+
+def test_a_refused_query_names_the_error_codes_and_not_githubs_message():
+    errors = [
+        {
+            "type": "NOT_FOUND",
+            "message": "Could not resolve to a Repository with the name 'o/secret-repo'.",
+        },
+        {"message": "no type given"},
+    ]
+    github = FakeGitHub({"/graphql": json_answer(200, {"data": None, "errors": errors})})
+
+    with pytest.raises(SourceReadFailed) as failure:
+        ask_github("issues of o/secret-repo", lambda: github.client.graphql.request(QUERY, {}))
+
+    assert (
+        str(failure.value)
+        == "issues of o/secret-repo: GitHub refused the query (NOT_FOUND, UNKNOWN)"
+    )
+    assert_holds_no_token_or_url(failure.value)
+
+
+def test_an_answer_that_cannot_be_paged_says_so():
+    answer = {"data": {"repository": {"issues": {"nodes": []}}}}
+    github = FakeGitHub({"/graphql": json_answer(200, answer)})
+
+    with pytest.raises(SourceReadFailed, match="issues of o/n: GitHub's answer could not be paged"):
+        ask_github(
+            "issues of o/n", lambda: next(github.client.graphql.paginate(QUERY, variables={}))
+        )
+
+
+def test_a_graphql_rate_limit_fails_with_its_reset_time_without_waiting(waits):
+    errors = [{"type": "RATE_LIMITED", "message": "limit"}]
+    reset_in_ten_minutes = {"x-ratelimit-reset": str(int(time.time()) + 600)}
+    github = FakeGitHub(
+        {"/graphql": json_answer(200, {"data": None, "errors": errors}, reset_in_ten_minutes)}
+    )
+
+    with pytest.raises(SourceReadFailed, match="rate limit reached, resets in about 10 minutes"):
+        ask_github("issues of o/n", lambda: github.client.graphql.request(QUERY, {}))
+
+    assert waits == []
+    assert len(github.requests) == 1
