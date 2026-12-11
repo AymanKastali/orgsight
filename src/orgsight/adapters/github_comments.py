@@ -16,6 +16,11 @@ def is_bot(author: dict[str, Any] | None) -> bool:
     return author["__typename"] == _BOT_TYPENAME or author["login"].endswith(_BOT_LOGIN_SUFFIX)
 
 
+def by_people(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The nodes whose author is not a bot."""
+    return [node for node in nodes if not is_bot(node["author"])]
+
+
 def comment_login(author: dict[str, Any] | None) -> str:
     if author is None:
         return GHOST_LOGIN

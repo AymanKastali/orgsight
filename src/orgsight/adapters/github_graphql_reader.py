@@ -23,6 +23,10 @@ class GraphQLReader:
         while (data := ask_github(self._subject, lambda: next(paginator, None))) is not None:
             yield data
 
+    def whole_connection(self, owner: dict[str, Any], connection: Connection) -> dict[str, Any]:
+        """The owner's `connection` as GraphQL gave it, its `nodes` holding every node."""
+        return owner[connection.name] | {"nodes": self.all_nodes(owner, connection)}
+
     def all_nodes(self, owner: dict[str, Any], connection: Connection) -> list[dict[str, Any]]:
         """Every node of the owner's `connection`: those of its first page, then the rest."""
         first_page = owner[connection.name]

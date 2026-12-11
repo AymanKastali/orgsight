@@ -69,3 +69,24 @@ def test_all_nodes_reads_the_rest_by_the_owners_id_from_its_end_cursor():
 
     assert reader_of(github).all_nodes(owner, ISSUE_COMMENTS) == ["a", "b"]
     assert github.graphql_variables_asked() == [{"id": "I_1", "cursor": "c1"}]
+
+
+def test_whole_connection_keeps_the_connections_page_info_and_holds_every_node():
+    page_info = {"hasNextPage": True, "endCursor": "c1"}
+    owner = {"id": "I_1", "comments": {"nodes": ["a"], "pageInfo": page_info}}
+    rest = {
+        "data": {
+            "node": {
+                "comments": {
+                    "nodes": ["b"],
+                    "pageInfo": {"hasNextPage": False, "endCursor": "c2"},
+                }
+            }
+        }
+    }
+    github = FakeGitHub({"/graphql": json_answer(200, rest)})
+
+    assert reader_of(github).whole_connection(owner, ISSUE_COMMENTS) == {
+        "nodes": ["a", "b"],
+        "pageInfo": page_info,
+    }

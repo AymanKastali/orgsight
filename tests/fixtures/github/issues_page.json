@@ -137,7 +137,7 @@
             "number": 56,
             "title": "'python setup.py register' needs running to update URL",
             "url": "https://github.com/pallets/markupsafe/issues/56",
-            "body": "https://pypi.python.org/pypi/MarkupSafe has \"Home Page: http://github.com/mitsuhiko/markupsafe\", but it's now https://github.com/pallets/markupsafe in `setup.py`: https://github.com/pallets/markupsafe/blob/master/setup.py#L82 . `python setup.py register` will update this.\n",
+            "body": "https://pypi.python.org/pypi/MarkupSafe has \"Home Page: http://github.com/a-maintainer/markupsafe\", but it's now https://github.com/pallets/markupsafe in `setup.py`: https://github.com/pallets/markupsafe/blob/master/setup.py#L82 . `python setup.py register` will update this.\n",
             "state": "CLOSED",
             "createdAt": "2016-05-03T12:37:52Z",
             "updatedAt": "2020-11-25T04:26:10Z",

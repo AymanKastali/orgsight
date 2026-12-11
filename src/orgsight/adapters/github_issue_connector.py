@@ -1,23 +1,16 @@
 """Reading a repo's issues from GitHub as SourceDocuments, one per issue."""
 
 from collections.abc import Iterator
-from datetime import datetime
 from typing import Any, override
 
 from githubkit import GitHub
 
-from orgsight.adapters.github_comments import comment_from, is_bot
+from orgsight.adapters.github_comments import by_people, comment_from, is_bot
 from orgsight.adapters.github_graphql_queries import ISSUE_COMMENTS, ISSUES_QUERY
 from orgsight.adapters.github_graphql_reader import GraphQLReader
+from orgsight.adapters.github_item_metadata import item_metadata
 from orgsight.ingestion.connector import Connector
-from orgsight.ingestion.source_document import (
-    DocumentMetadata,
-    DocumentState,
-    Repo,
-    Source,
-    SourceDocument,
-    SourceDocumentRef,
-)
+from orgsight.ingestion.source_document import Repo, Source, SourceDocument
 
 
 class GitHubIssueConnector(Connector):
@@ -39,31 +32,12 @@ class GitHubIssueConnector(Connector):
 
 
 def _with_all_comments(reader: GraphQLReader, issue: dict[str, Any]) -> dict[str, Any]:
-    return issue | {"comments": {"nodes": reader.all_nodes(issue, ISSUE_COMMENTS)}}
+    return issue | {"comments": reader.whole_connection(issue, ISSUE_COMMENTS)}
 
 
 def issue_document(repo: Repo, issue: dict[str, Any]) -> SourceDocument | None:
     """The issue as a SourceDocument; none for a bot's issue. `issue` holds all its comments."""
     if is_bot(issue["author"]):
         return None
-    comments = tuple(
-        comment_from(comment)
-        for comment in issue["comments"]["nodes"]
-        if not is_bot(comment["author"])
-    )
-    return SourceDocument(_issue_metadata(repo, issue), issue["body"], comments)
-
-
-def _issue_metadata(repo: Repo, issue: dict[str, Any]) -> DocumentMetadata:
-    author = issue["author"]
-    return DocumentMetadata(
-        ref=SourceDocumentRef(repo, number=issue["number"]),
-        source=Source.ISSUE,
-        title=issue["title"],
-        permalink=issue["url"],
-        author_login=None if author is None else author["login"],
-        created_at=datetime.fromisoformat(issue["createdAt"]),
-        updated_at=datetime.fromisoformat(issue["updatedAt"]),
-        version=issue["updatedAt"],
-        state=DocumentState(issue["state"].lower()),
-    )
+    comments = tuple(comment_from(comment) for comment in by_people(issue["comments"]["nodes"]))
+    return SourceDocument(item_metadata(repo, issue, Source.ISSUE), issue["body"], comments)
