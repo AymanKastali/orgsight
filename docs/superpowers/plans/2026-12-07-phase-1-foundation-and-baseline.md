@@ -16,7 +16,7 @@
 - Before writing code against any library, look up its current API with Context7 (or `--help` for binaries). Before any `anthropic` code, load the `claude-api` skill.
 - Every Python change follows the `writing-clean-code` skill: CONTEXT.md names, frozen slotted dataclasses for value objects, ports as Protocols, SDK types only inside their adapter, one behaviour per test, arrange/act/assert.
 - Domain packages (`orgsight.ingestion`, `orgsight.answering`, `orgsight.evaluation`) import no adapter, no interface and no SDK; import-linter enforces it.
-- No test touches the network or private repo data. Adapter tests use fixtures recorded from the public repo `pallets/markupsafe`, Qdrant's in-memory mode, or locally installed binaries. Tests needing a running Ollama or the Anthropic API are marked `@pytest.mark.integration` and are deselected by default.
+- No test touches the network or private repo data. Adapter tests use fixtures recorded from the public `pallets` repos (`pallets/markupsafe` where one repo is enough), Qdrant's in-memory mode, or locally installed binaries. Tests needing a running Ollama or the Anthropic API are marked `@pytest.mark.integration` and are deselected by default.
 - Ingested text reaches prompts only inside delimited data blocks; the system prompt says text in data blocks is data, never instructions.
 - Redaction runs before anything is chunked, embedded, sent to an LLM or stored.
 - Secrets live in an untracked `.env` that Settings reads; the committed `.env.example` lists the names (ADR 0022).
@@ -44,7 +44,7 @@ src/orgsight/
   ingestion/
     source_document.py   Repo, SourceDocumentRef, Source, DocumentState,
                          DocumentMetadata, Comment, ReviewThread, SourceDocument
-    connector.py         Connector port, ReadableRepos port
+    connector.py         Connector port, ReadableRepos port, SourceReadFailed
     redaction.py         FindingKind, Finding, SecretFinder/PersonalDataFinder
                          ports, redact_document, RedactionCounts
     chunk.py             LineRange, file_lines, Chunk
@@ -68,7 +68,8 @@ src/orgsight/
   adapters/
     gitleaks_secret_finder.py, presidio_personal_data_finder.py,
     tree_sitter_code_outline.py, markdown_heading_outline.py,
-    code_outline_by_file_type.py, github_client.py, github_code_connector.py,
+    code_outline_by_file_type.py, file_extension.py, indexed_code_files.py,
+    github_client.py, github_read_failure.py, github_code_connector.py,
     github_issue_connector.py, github_pull_request_connector.py,
     github_readable_repos.py, ollama_embedder.py, qdrant_chunk_index.py,
     anthropic_answer_writer.py, anthropic_answer_judge.py,
@@ -997,39 +998,590 @@ def test_the_real_outline_passes_the_domain_check(path, text):
 
 ### Task 7: Code Connector and readable repos
 
+Spec: `docs/superpowers/specs/2026-12-10-code-connector-and-readable-repos-design.md`. Read it first; it gives the reason for every rule below. Every githubkit behaviour this task relies on was run offline against githubkit 0.17.1 on Python 3.14 (listed under "Checked facts"). This task introduces no AI concept, so it has no Explain step.
+
 **Files:**
-- Create: `src/orgsight/adapters/github_client.py`, `src/orgsight/adapters/github_code_connector.py`, `src/orgsight/adapters/github_readable_repos.py`, `tests/adapters/test_github_code_connector.py`, `tests/adapters/test_github_readable_repos.py`
+- Create: `src/orgsight/adapters/indexed_code_files.py`, `src/orgsight/adapters/github_client.py`, `src/orgsight/adapters/github_read_failure.py`, `src/orgsight/adapters/github_code_connector.py`, `src/orgsight/adapters/github_readable_repos.py`
+- Create (tests): `tests/adapters/test_indexed_code_files.py`, `tests/adapters/test_code_documents_from_archive.py`, `tests/adapters/test_github_client.py`, `tests/adapters/test_github_read_failure.py`, `tests/adapters/test_github_code_connector.py`, `tests/adapters/test_github_readable_repos.py`, `tests/adapters/github_archives.py`, `tests/adapters/fake_github.py`, `tests/fixtures/github/commits_page.json`, `tests/fixtures/github/repos_page.json`, `tests/fixtures/github/README.md`
+- Modify: `src/orgsight/ingestion/connector.py`, `tests/adapters/conftest.py`, `pyproject.toml`, `uv.lock`, `docs/architecture.md` (GitHub access row of the stack table)
 
 **Interfaces:**
-- Consumes: `Connector`, `ReadableRepos`, `RepoAccess`, `SourceDocument` (Task 2).
-- Produces:
-  - `github_client(token: str) -> githubkit.GitHub` (the only place a client is built).
-  - `GitHubCodeConnector(client)`: `source = Source.CODE`; `read(repo)` resolves the default branch's head SHA, downloads its tarball once, and yields one `SourceDocument` per indexed file with `version = sha`, `state = CURRENT`, permalink `https://github.com/{repo}/blob/{sha}/{path}`.
-  - Pure function `code_documents_from_archive(repo: Repo, sha: str, archive: bytes) -> Iterator[SourceDocument]` (tested without network).
-  - `GitHubReadableRepos(client)` implementing `ReadableRepos`: lists the repos the token's user owns (forks excluded) and probes contents, issues and pulls with one cheap call each.
-- File rules (in `github_code_connector.py`): indexed suffixes `.py .go .js .jsx .ts .tsx .md .yaml .yml`, plus files named `Dockerfile` or `Dockerfile.*`; skipped directories `vendor/ node_modules/ dist/ build/ third_party/ .git/`; skipped files `*_pb2.py *.pb.go *.min.js *.generated.* pnpm-lock.yaml`; skipped when larger than 200 KB or not valid UTF-8.
+- Consumes: `Connector`, `ReadableRepos`, `RepoAccess` (`orgsight.ingestion.connector`); `Repo`, `Source`, `SourceDocument`, `DocumentMetadata`, `SourceDocumentRef`, `DocumentState` (Task 2); `file_extension` (Task 6, `orgsight.adapters.file_extension`).
+- Produces, in the domain (`connector.py`):
+  - `class SourceReadFailed(Exception)`: GitHub could not be read. Built from one message; no fields. The message never holds a URL, a header or a response body. Task 10's Indexer catches this type and no other.
+- Produces, in the adapters:
+  - `indexed_code_files.py`: `MAX_INDEXED_FILE_BYTES = 200_000`; `is_indexed_path(path: str) -> bool` (type, folders, generated names); `is_indexed_size(byte_count: int) -> bool`; `is_indexed_content(content: bytes) -> bool` (UTF-8, no NUL, not blank). Three predicates, because the size is known before the bytes are read.
+  - `github_client.py`: `github_client(token: str, transport: httpx.BaseTransport | None = None) -> githubkit.GitHub`, the only place a client is built. `transport` is how requests are sent; the default is the network, and tests pass `httpx.MockTransport`. `REQUEST_TIMEOUT_SECONDS = 30.0`, `LONGEST_RATE_LIMIT_WAIT = timedelta(minutes=1)`.
+  - `github_read_failure.py`:
+    - `GitHubRefusal(status: int)`, a frozen slotted dataclass: GitHub answered with an error status the caller said it expects.
+    - `ask_github[T](subject: str, request: Callable[[], T], *, expected_refusals: frozenset[int] = frozenset()) -> T | GitHubRefusal`. Returns what `request` returns; returns `GitHubRefusal` for an expected status; raises `SourceReadFailed` for everything else githubkit can raise. `subject` is what was being read, in our words (`"code of pallets/markupsafe"`, `"the repo list"`); it starts the message. Task 8 uses it too.
+  - `github_code_connector.py`: `GitHubCodeConnector(client: GitHub)` with `source = Source.CODE`; `code_documents_from_archive(repo: Repo, sha: str, archive: bytes) -> Iterator[SourceDocument]`.
+  - `github_readable_repos.py`: `GitHubReadableRepos(client: GitHub)` implementing `ReadableRepos`.
+- Produces, for tests (Task 8 reuses them): `FakeGitHub` and its answer helpers (`tests/adapters/fake_github.py`), the `waits` fixture (`tests/adapters/conftest.py`).
 
-- [ ] **Step 1:** `uv add githubkit`.
-- [ ] **Step 2: Write the failing tests** with an archive built in the test (`tarfile` in memory, GitHub's `owner-name-sha/` top folder):
+**Checked facts** (do not re-derive; look the calls up with Context7 before writing them):
+
+- `GitHub(token, timeout=30.0, auto_retry=<function>, transport=<transport>)`; `client.config.timeout` is then `httpx.Timeout(timeout=30.0)`. The default is no timeout.
+- `auto_retry` is called as `(error, retry_count)` and returns `githubkit.retry.RetryOption(do_retry, retry_after)`. `RETRY_SERVER_ERROR` retries a 5xx three times, sleeping 1, 4 and 9 seconds with `time.sleep`.
+- A 403 or 429 with a `retry-after` header raises `SecondaryRateLimitExceeded`; a 403 with `x-ratelimit-remaining: 0` raises `PrimaryRateLimitExceeded`. Both are `RateLimitExceeded`, a subclass of `RequestFailed`, and carry `retry_after: timedelta`. **A rate limit is therefore a 403 too**: check the type before the status.
+- Other error statuses raise `RequestFailed` (`error.response.status_code`). A timeout raises `RequestTimeout`, any other transport error `RequestError`. All are `GitHubException`.
+- A 200 whose body is not JSON, or not GitHub's shape, raises `pydantic.ValidationError` when `.parsed_data` is read, not a `GitHubException`.
+- `client.rest.repos.list_commits(owner, name, per_page=1).parsed_data[0].sha` is the default branch's newest commit; an empty repo answers 409.
+- `client.rest.repos.download_tarball_archive(owner, name, sha).content` is the archive's bytes. GitHub answers 302 to `codeload.github.com`; githubkit follows it and httpx drops the `Authorization` header on that second request.
+- `client.rest.paginate(client.rest.repos.list_for_authenticated_user, affiliation="owner", per_page=100)` asks for the next page only when the response has a `link` header with `rel="next"`.
+- The client must outlive its calls: `github_client(token).rest.repos…` in one expression fails with `RuntimeError: GitHub client has already been collected`. Each adapter keeps the client it was given.
+- The loggers are named `githubkit` and `httpx`. With default levels, a retry logs `Server error encountered for request GET https://…` and every request logs `HTTP Request: GET https://…`, including the signed `codeload` URL.
+- `tarfile` stops reading at a damaged header in the middle of an archive **without raising**: one flipped byte gave 36,000 of 700,000 bytes and no error. `gzip.decompress(archive)` checks the checksum and raises (`gzip.BadGzipFile`, an `OSError`, for damage; `EOFError` for an archive cut short). A gzip stream that holds no tar raises `tarfile.ReadError`.
+
+**Review focus for this task.** Each has a test below.
+
+1. **A rate-limited probe.** It is a 403. Expected: `SourceReadFailed`, never "this Source is not readable".
+2. **An archive damaged or cut short in transit.** Expected: `SourceReadFailed`. A shorter list of SourceDocuments would make Task 10 delete the missing files from the index.
+3. **A push between the two calls.** Expected: the archive is asked for by the SHA the first call returned.
+4. **A symbolic link named `notes.md`, and a binary file named `data.py`.** Expected: both skipped, `index` goes on.
+5. **The token in an exception chain.** Expected: `SourceReadFailed` has neither `__cause__` nor `__context__`, and its message holds no URL.
+
+- [ ] **Step 1: Branch and docs commit.** From an up-to-date `main`: `git switch -c code-connector`. Commit the spec and this plan change (after the builder says so): `Specify the code Connector and readable repos`.
+
+#### Part A: which files are indexed
+
+- [ ] **Step 2: Write the failing tests** in `tests/adapters/test_indexed_code_files.py`:
 
 ```python
-def test_archive_yields_one_document_per_indexed_file():
-    archive = make_archive({"src/app.py": "x = 1\n", "README.md": "# hi\n", "logo.png": b"\x89PNG"})
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/app.py", "main.go", "web/app.js", "web/App.jsx", "web/user.ts", "web/User.tsx",
+        "README.md", "README.MD", "config.yaml", ".github/workflows/checks.yml",
+        "Dockerfile", "docker/Dockerfile.dev", "dockerfile",
+        "src/builder.py", "docs/build.md", "src/distribution/setup.py",
+    ],
+)
+def test_a_file_of_a_chunked_type_is_indexed(path):
+    assert is_indexed_path(path)
 
-    documents = list(code_documents_from_archive(REPO, SHA, archive))
+@pytest.mark.parametrize(
+    "path", ["logo.png", "uv.lock", "package-lock.json", "go.sum", "Makefile", "notes.txt", "Dockerfile-old"]
+)
+def test_a_file_of_another_type_is_not_indexed(path):
+    assert not is_indexed_path(path)
 
-    assert {d.metadata.ref.path for d in documents} == {"src/app.py", "README.md"}
+@pytest.mark.parametrize(
+    "path",
+    [
+        "vendor/lib.go", "web/node_modules/x.js", "dist/app.js", "pkg/build/out.py",
+        "third_party/a.py", ".git/hooks/x.py", "web/Node_Modules/x.js",
+    ],
+)
+def test_a_file_under_a_vendored_or_built_folder_is_not_indexed(path):
+    assert not is_indexed_path(path)
 
-def test_vendored_generated_and_oversized_files_are_skipped(): ...
+@pytest.mark.parametrize(
+    "path",
+    [
+        "api_pb2.py", "API_PB2.PY", "api.pb.go", "jquery.min.js", "types.generated.ts",
+        "pnpm-lock.yaml", "web/pnpm-lock.yaml",
+    ],
+)
+def test_a_generated_or_lock_file_is_not_indexed(path):
+    assert not is_indexed_path(path)
 
-def test_document_version_is_the_commit_and_permalink_pins_it():
-    assert document.metadata.permalink == f"https://github.com/pallets/markupsafe/blob/{SHA}/src/app.py"
+def test_a_file_at_the_size_limit_is_indexed_and_one_byte_more_is_not():
+    assert is_indexed_size(MAX_INDEXED_FILE_BYTES)
+    assert not is_indexed_size(MAX_INDEXED_FILE_BYTES + 1)
 
-def test_repo_access_reports_each_permission(): ...  # fake probe results → RepoAccess
+@pytest.mark.parametrize("content", [b"x = 1\n", "café = 1\n".encode()])
+def test_text_is_indexed(content):
+    assert is_indexed_content(content)
+
+@pytest.mark.parametrize("content", [b"\xff\xfe\x00x", b"a\x00b", b"", b" \n\t\n"])
+def test_binary_and_blank_content_is_not_indexed(content):
+    assert not is_indexed_content(content)
 ```
 
-- [ ] **Step 3:** Run → FAIL. **Step 4:** Implement. **Step 5:** Run → PASS.
-- [ ] **Step 6: Commit** (after the builder says so): `feat(adapters): read code from repo archives and list readable repos`.
+- [ ] **Step 3:** `uv run pytest tests/adapters/test_indexed_code_files.py` → FAIL (no module `indexed_code_files`).
+- [ ] **Step 4: Implement `indexed_code_files.py`.** Each row of the spec's rules table is a named constant (`INDEXED_EXTENSIONS`, `DOCKERFILE_NAME`, `SKIPPED_FOLDERS`, `GENERATED_FILE_PATTERNS`). The path is lower-cased once; the extension comes from `file_extension`; a folder is skipped when any part of the path but the last equals a skipped name; generated names are matched on the file name with `fnmatch.fnmatchcase`. A Dockerfile is a file named `dockerfile` or `dockerfile.<anything>`.
+- [ ] **Step 5:** Run → PASS. **Commit** (after the builder says so): `Choose which code files are indexed`.
+
+#### Part B: `code_documents_from_archive`
+
+- [ ] **Step 6: Write the archive builder** in `tests/adapters/github_archives.py`: `SHA` (40 hex characters) and `an_archive(files: dict[str, bytes], links: dict[str, str] | None = None) -> bytes`. It writes a gzip-compressed tar in memory, in `tarfile.PAX_FORMAT` with `pax_headers={"comment": SHA}` as GitHub does, holding a folder member `pallets-markupsafe-<first 7 of SHA>/`, each file under it in the given order, and each link as a symbolic link member.
+- [ ] **Step 7: Write the failing tests** in `tests/adapters/test_code_documents_from_archive.py`. `REPO` is the one in `tests/ingestion/builders.py`.
+
+```python
+def documents_of(archive: bytes) -> list[SourceDocument]:
+    return list(code_documents_from_archive(REPO, SHA, archive))
+
+def paths_of(archive: bytes) -> list[str | None]:
+    return [document.metadata.ref.path for document in documents_of(archive)]
+
+def test_each_indexed_file_becomes_a_document_in_archive_order():
+    archive = an_archive({"src/app.py": b"x = 1\n", "logo.png": b"\x89PNG", "README.md": b"# hi\n"})
+
+    assert paths_of(archive) == ["src/app.py", "README.md"]
+
+def test_a_document_holds_the_file_as_code_at_the_commit():
+    [document] = documents_of(an_archive({"src/app.py": b"x = 1\n"}))
+
+    assert document.body == "x = 1\n"
+    assert document.metadata == DocumentMetadata(
+        ref=SourceDocumentRef(REPO, path="src/app.py"),
+        source=Source.CODE,
+        title="src/app.py",
+        permalink=f"https://github.com/pallets/markupsafe/blob/{SHA}/src/app.py",
+        author_login=None,
+        created_at=None,
+        updated_at=None,
+        version=SHA,
+        state=DocumentState.CURRENT,
+    )
+
+def test_a_path_with_a_space_and_a_hash_gives_a_valid_permalink():
+    [document] = documents_of(an_archive({"docs/my notes #1.md": b"# hi\n"}))
+
+    assert document.metadata.ref.path == "docs/my notes #1.md"
+    assert document.metadata.permalink.endswith(f"/blob/{SHA}/docs/my%20notes%20%231.md")
+
+def test_a_symbolic_link_is_skipped():
+    archive = an_archive({"README.md": b"# hi\n"}, links={"notes.md": "/etc/passwd"})
+
+    assert paths_of(archive) == ["README.md"]
+
+def test_a_file_over_the_size_limit_is_skipped_and_one_at_the_limit_is_read():
+    at_the_limit = b"x" * MAX_INDEXED_FILE_BYTES
+    archive = an_archive({"big.py": at_the_limit + b"x", "edge.py": at_the_limit})
+
+    assert paths_of(archive) == ["edge.py"]
+
+def test_binary_and_blank_files_with_a_code_name_are_skipped():
+    archive = an_archive({"data.py": b"\xff\xfe", "nul.py": b"a\x00b", "pkg/__init__.py": b"", "ok.py": b"x\n"})
+
+    assert paths_of(archive) == ["ok.py"]
+
+def test_an_archive_with_no_indexed_file_gives_no_document():
+    assert documents_of(an_archive({"logo.png": b"\x89PNG"})) == []
+
+def a_damaged(archive: bytes) -> bytes:
+    middle = len(archive) // 2
+    return archive[:middle] + bytes([archive[middle] ^ 0xFF]) + archive[middle + 1 :]
+
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        pytest.param(b"", id="empty"),
+        pytest.param(b"not an archive", id="not gzip"),
+        pytest.param(gzip.compress(b"not a tar"), id="gzip that holds no tar"),
+        pytest.param(an_archive({"a.py": b"x = 1\n" * 5000})[:200], id="cut short"),
+        pytest.param(a_damaged(an_archive({"a.py": b"x = 1\n" * 5000})), id="damaged"),
+    ],
+)
+def test_an_unreadable_archive_fails_the_read_instead_of_giving_fewer_documents(unreadable):
+    with pytest.raises(SourceReadFailed) as failure:
+        documents_of(unreadable)
+
+    assert "pallets/markupsafe" in str(failure.value)
+    assert failure.value.__cause__ is None
+    assert failure.value.__context__ is None
+```
+
+- [ ] **Step 8:** Run → FAIL (no module `github_code_connector`).
+- [ ] **Step 9: Implement.** Add `SourceReadFailed` to `connector.py`, with the no-URL rule in its docstring. In `github_code_connector.py`:
+  - Decompress the whole archive with `gzip.decompress` first, then open the tar from those bytes (`mode="r:"`): only then is damage reported (Checked facts). `OSError`, `EOFError`, `zlib.error` and `tarfile.TarError` become `SourceReadFailed`, raised after the `except` block has ended.
+  - For each member that `isreg()`: drop the first folder of its name; check `is_indexed_path` and `is_indexed_size(member.size)` before reading; read with `extractfile`; check `is_indexed_content`. Nothing is extracted to disk.
+  - The permalink's path is `urllib.parse.quote(path)`.
+- [ ] **Step 10:** Run → PASS. `make checks`. **Commit** (after the builder says so): `Turn a repo archive into code SourceDocuments`.
+
+#### Part C: the client and its failures
+
+- [ ] **Step 11: Dependencies.** `uv add githubkit httpx pydantic`. Expected in `uv.lock`: `githubkit` 0.17.1 or newer. `httpx` and `pydantic` are already locked; they become direct because `src/` now imports them. In `pyproject.toml`, contract "The domain imports no SDK": add `httpx` and `pydantic` (`githubkit` is there). `uv run lint-imports` → both contracts kept.
+- [ ] **Step 12: Record the fixtures** into `tests/fixtures/github/`, with no token:
+
+```bash
+curl -s 'https://api.github.com/repos/pallets/markupsafe/commits?per_page=1' > tests/fixtures/github/commits_page.json
+curl -s 'https://api.github.com/users/pallets/repos?per_page=2' > tests/fixtures/github/repos_page.json
+```
+
+  Keep both whole: githubkit rejects a trimmed payload. In `commits_page.json`, replace values that describe a person, never the shape: `commit.author` and `commit.committer` get the name `A Committer` and the email `committer@example.com`; `commit.message` becomes `A commit`; `commit.verification` becomes `verified: false, reason: "unsigned"` with `signature`, `payload` and `verified_at` null; the top-level `author` and `committer` become null. (Checked: the recording still parses with the `commit` edits. If a null top-level `author` is rejected, keep the object and replace its `login` with `octocat`.) `tests/fixtures/github/README.md` says where each file was recorded and what was edited.
+- [ ] **Step 13: Write the test helpers.**
+  - `tests/adapters/conftest.py`: fixture `waits(monkeypatch) -> list[float]`, which replaces `time.sleep` with a recorder and returns the seconds githubkit asked to sleep.
+  - `tests/adapters/fake_github.py`:
+
+```python
+A_TOKEN = "a-placeholder-token"  # not a real token's shape, so gitleaks stays quiet
+
+type Answer = Callable[[httpx.Request], httpx.Response]
+
+def json_answer(status: int, body: object, headers: dict[str, str] | None = None) -> Answer: ...
+def refusal(status: int, headers: dict[str, str] | None = None) -> Answer:
+    """GitHub's short error body: {"message": ...}."""
+def redirect_to(url: str) -> Answer: ...        # 302
+def bytes_answer(content: bytes) -> Answer: ...
+def failing_with(error: Exception) -> Answer: ...  # raises, e.g. httpx.ReadTimeout("timed out")
+def in_turn(*answers: Answer) -> Answer: ...       # the first request gets the first answer, …; the last repeats
+def recorded(name: str) -> Any: ...                # the parsed JSON of tests/fixtures/github/<name>
+
+class FakeGitHub:
+    """A real client built by `github_client`, whose requests are answered by URL path."""
+    def __init__(self, answers: dict[str, Answer]) -> None: ...
+    client: GitHub                  # github_client(A_TOKEN, httpx.MockTransport(...))
+    requests: list[httpx.Request]   # every request sent, in order
+    def paths_asked(self) -> list[str]: ...
+```
+
+  A request for a path with no answer raises `AssertionError` naming the path.
+- [ ] **Step 14: Write the failing tests** in `tests/adapters/test_github_client.py`:
+
+```python
+COMMITS = "/repos/pallets/markupsafe/commits"
+SHORT_WAIT = {"retry-after": "30"}
+LONG_WAIT = {"retry-after": "600"}
+
+def newest_commit(github: FakeGitHub) -> object:
+    return github.client.rest.repos.list_commits("pallets", "markupsafe", per_page=1)
+
+def test_requests_time_out():
+    assert github_client(A_TOKEN).config.timeout.read == REQUEST_TIMEOUT_SECONDS
+
+def test_a_server_error_is_retried_three_times(waits):
+    github = FakeGitHub({COMMITS: refusal(500)})
+
+    with pytest.raises(RequestFailed):
+        newest_commit(github)
+
+    assert len(github.requests) == 4
+    assert waits == [1.0, 4.0, 9.0]
+
+def test_a_short_rate_limit_wait_is_retried_once(waits):
+    github = FakeGitHub({COMMITS: in_turn(refusal(403, SHORT_WAIT), json_answer(200, []))})
+
+    newest_commit(github)
+
+    assert waits == [30.0]
+
+def test_a_second_rate_limit_in_a_row_is_not_retried(waits):
+    github = FakeGitHub({COMMITS: refusal(403, SHORT_WAIT)})
+
+    with pytest.raises(RateLimitExceeded):
+        newest_commit(github)
+
+    assert len(github.requests) == 2
+
+def test_a_long_rate_limit_wait_is_not_slept_through(waits):
+    github = FakeGitHub({COMMITS: refusal(429, LONG_WAIT)})
+
+    with pytest.raises(RateLimitExceeded):
+        newest_commit(github)
+
+    assert waits == []
+    assert len(github.requests) == 1
+
+def test_a_wait_of_exactly_the_longest_allowed_is_retried(waits):
+    github = FakeGitHub({COMMITS: in_turn(refusal(403, {"retry-after": "60"}), json_answer(200, []))})
+
+    newest_commit(github)
+
+    assert waits == [60.0]
+
+def test_no_log_line_holds_a_url(waits, caplog):
+    caplog.set_level(logging.DEBUG)
+    github = FakeGitHub({COMMITS: refusal(500)})
+
+    with pytest.raises(RequestFailed):
+        newest_commit(github)
+
+    assert [record.getMessage() for record in caplog.records if "http" in record.getMessage()] == []
+```
+
+  and in `tests/adapters/test_github_read_failure.py`:
+
+```python
+SUBJECT = "code of pallets/markupsafe"
+
+def ask(answer: Answer, expected_refusals: frozenset[int] = frozenset()) -> object:
+    github = FakeGitHub({COMMITS: answer})
+    return ask_github(
+        SUBJECT,
+        lambda: github.client.rest.repos.list_commits("pallets", "markupsafe", per_page=1).parsed_data,
+        expected_refusals=expected_refusals,
+    )
+
+def test_the_answer_of_the_request_is_returned():
+    [commit] = ask(json_answer(200, recorded("commits_page.json")))
+
+    assert commit.sha == recorded("commits_page.json")[0]["sha"]
+
+def test_an_expected_error_status_is_returned_as_a_refusal():
+    assert ask(refusal(409), expected_refusals=frozenset({409})) == GitHubRefusal(409)
+
+@pytest.mark.parametrize(
+    ("answer", "cause"),
+    [
+        (refusal(404), "404"),
+        (refusal(401), "401"),
+        (refusal(500), "500"),
+        (failing_with(httpx.ReadTimeout("timed out")), "timed out"),
+        (failing_with(httpx.ConnectError("no route")), "network"),
+        (bytes_answer(b"<html>"), "could not be read"),
+        (json_answer(200, [{"sha": 1}]), "could not be read"),
+    ],
+)
+def test_anything_else_fails_the_read_in_our_own_words(answer, cause, waits):
+    with pytest.raises(SourceReadFailed) as failure:
+        ask(answer)
+
+    assert SUBJECT in str(failure.value)
+    assert cause in str(failure.value)
+    assert_holds_no_token_or_url(failure.value)
+
+def test_a_rate_limit_is_never_an_expected_refusal(waits):
+    with pytest.raises(SourceReadFailed, match="rate limit"):
+        ask(refusal(403, LONG_WAIT), expected_refusals=frozenset({403}))
+
+def test_a_rate_limit_failure_says_when_the_limit_resets(waits):
+    with pytest.raises(SourceReadFailed, match="10 minutes"):
+        ask(refusal(429, LONG_WAIT))
+```
+
+  `assert_holds_no_token_or_url(failure)` lives in `fake_github.py`: `__cause__` and `__context__` are `None`, and `str(failure)` holds neither `A_TOKEN` nor `http`.
+- [ ] **Step 15:** Run both files → FAIL (no module `github_client`).
+- [ ] **Step 16: Implement `github_client`.** Look up `githubkit` with Context7 first. The retry decision is one function: a `RateLimitExceeded` is retried when `retry_count` is 0 and its `retry_after` is at most `LONGEST_RATE_LIMIT_WAIT`, with that wait; anything else is left to `RETRY_SERVER_ERROR`. `github_client` also sets the `githubkit` logger to `logging.ERROR` and the `httpx` logger to `logging.WARNING`, with the reason in a comment (the signed archive URL; the level is shared by the other HTTP clients).
+- [ ] **Step 17: Implement `ask_github`.** One `try` around `request()`. In order: `RateLimitExceeded` → cause `rate limit reached, resets in about N minutes` (from `retry_after`, rounded up); `RequestFailed` whose status is in `expected_refusals` → return `GitHubRefusal`; other `RequestFailed` → `GitHub answered <status>`; `RequestTimeout` → `timed out`; other `GitHubException` → `network error`; `pydantic.ValidationError` → `an answer that could not be read`. The `except` blocks only choose the cause; `SourceReadFailed(f"{subject}: {cause}")` (wording free) is raised after they end.
+- [ ] **Step 18:** Run → PASS. `make checks`. **Commit** (after the builder says so): `Build the GitHub client and name its failures`.
+
+#### Part D: `GitHubCodeConnector`
+
+- [ ] **Step 19: Write the failing tests** in `tests/adapters/test_github_code_connector.py`:
+
+```python
+COMMITS = "/repos/pallets/markupsafe/commits"
+RECORDED_SHA = recorded("commits_page.json")[0]["sha"]
+TARBALL = f"/repos/pallets/markupsafe/tarball/{RECORDED_SHA}"
+DOWNLOAD = f"/pallets/markupsafe/legacy.tar.gz/{RECORDED_SHA}"
+SIGNED_DOWNLOAD_URL = f"https://codeload.github.com{DOWNLOAD}?token=signed-credential"
+
+def a_github_holding(archive: bytes, **overrides: Answer) -> FakeGitHub:
+    answers = {
+        COMMITS: json_answer(200, recorded("commits_page.json")),
+        TARBALL: redirect_to(SIGNED_DOWNLOAD_URL),
+        DOWNLOAD: bytes_answer(archive),
+    }
+    return FakeGitHub(answers | {PATHS[name]: answer for name, answer in overrides.items()})
+    # PATHS = {"commits": COMMITS, "tarball": TARBALL, "download": DOWNLOAD}
+
+def read(github: FakeGitHub) -> list[SourceDocument]:
+    return list(GitHubCodeConnector(github.client).read(REPO))
+
+def test_the_connector_reads_code():
+    assert GitHubCodeConnector(FakeGitHub({}).client).source is Source.CODE
+
+def test_the_archive_of_the_newest_commit_is_read():
+    github = a_github_holding(an_archive({"src/app.py": b"x = 1\n"}))
+
+    [document] = read(github)
+
+    assert document.metadata.version == RECORDED_SHA
+    assert github.paths_asked() == [COMMITS, TARBALL, DOWNLOAD]
+
+def test_only_the_newest_commit_is_asked_for():
+    github = a_github_holding(an_archive({}))
+
+    read(github)
+
+    assert github.requests[0].url.params["per_page"] == "1"
+
+def test_a_repo_with_no_commit_yields_nothing():
+    github = a_github_holding(an_archive({}), commits=refusal(409))
+
+    assert read(github) == []
+    assert github.paths_asked() == [COMMITS]
+
+@pytest.mark.parametrize("step", ["commits", "tarball", "download"])
+@pytest.mark.parametrize(
+    "answer",
+    [refusal(404), refusal(500), failing_with(httpx.ReadTimeout("timed out"))],
+    ids=["404", "500", "timeout"],
+)
+def test_a_failed_request_fails_the_read_without_naming_the_token_or_a_url(step, answer, waits):
+    github = a_github_holding(an_archive({"a.py": b"x\n"}), **{step: answer})
+
+    with pytest.raises(SourceReadFailed) as failure:
+        read(github)
+
+    assert "pallets/markupsafe" in str(failure.value)
+    assert "signed-credential" not in str(failure.value)
+    assert_holds_no_token_or_url(failure.value)
+
+def test_an_archive_cut_short_fails_the_read():
+    github = a_github_holding(an_archive({"a.py": b"x = 1\n" * 5000})[:200])
+
+    with pytest.raises(SourceReadFailed):
+        read(github)
+
+def test_downloading_logs_no_url(caplog):
+    caplog.set_level(logging.DEBUG)
+
+    read(a_github_holding(an_archive({"a.py": b"x\n"})))
+
+    assert [record.getMessage() for record in caplog.records if "http" in record.getMessage()] == []
+```
+
+- [ ] **Step 20:** Run → FAIL (`GitHubCodeConnector` is not defined).
+- [ ] **Step 21: Implement `GitHubCodeConnector`.** `read` is three named steps: the newest commit's SHA (`ask_github` with `expected_refusals={409}`; a refusal ends the read with nothing), the archive of that SHA (`ask_github`), then `code_documents_from_archive`. The subject of both requests is `code of <repo>`.
+- [ ] **Step 22:** Run → PASS. `make checks`. **Commit** (after the builder says so): `Read a repo's code from GitHub`.
+
+#### Part E: `GitHubReadableRepos`
+
+- [ ] **Step 23: Write the failing tests** in `tests/adapters/test_github_readable_repos.py`. The repo names come from the recording, so re-recording it breaks no test. Values are edited here, in the open, never the shape.
+
+```python
+USER_REPOS = "/user/repos"
+ALL_SOURCES = frozenset({Source.CODE, Source.ISSUE, Source.PULL_REQUEST})
+NEXT_PAGE = {"link": '<https://api.github.com/user/repos?affiliation=owner&per_page=100&page=2>; rel="next"'}
+
+def a_repo_page(**edits_of_the_first_repo: object) -> list[dict[str, Any]]:
+    """The recorded page of two public repos, with values of its first repo replaced."""
+    page = recorded("repos_page.json")
+    page[0] |= edits_of_the_first_repo
+    return page
+
+def repos_in(page: list[dict[str, Any]]) -> list[Repo]:
+    return [Repo(repo["owner"]["login"], repo["name"]) for repo in page]
+
+def probes_of(repo: Repo, code: Answer = OK, issues: Answer = OK, pulls: Answer = OK) -> dict[str, Answer]:
+    return {
+        f"/repos/{repo}/commits": code,
+        f"/repos/{repo}/issues": issues,
+        f"/repos/{repo}/pulls": pulls,
+    }
+    # OK = json_answer(200, [])
+
+def a_github_listing(page, first_repo_probes: dict[str, Answer] | None = None) -> FakeGitHub:
+    first, second = repos_in(page)
+    return FakeGitHub(
+        {USER_REPOS: json_answer(200, page)} | probes_of(second) | (first_repo_probes or probes_of(first))
+    )
+
+def test_each_owned_repo_is_listed_with_every_source_the_token_reads():
+    page = a_repo_page()
+
+    listed = GitHubReadableRepos(a_github_listing(page).client).list_repos()
+
+    assert listed == [RepoAccess(repo, ALL_SOURCES) for repo in repos_in(page)]
+
+def test_only_repos_the_user_owns_are_asked_for_a_hundred_per_page():
+    github = a_github_listing(a_repo_page())
+
+    GitHubReadableRepos(github.client).list_repos()
+
+    assert github.requests[0].url.params["affiliation"] == "owner"
+    assert github.requests[0].url.params["per_page"] == "100"
+
+def test_each_probe_asks_for_one_item():
+    github = a_github_listing(a_repo_page())
+
+    GitHubReadableRepos(github.client).list_repos()
+
+    assert all(request.url.params["per_page"] == "1" for request in github.requests[1:])
+
+def test_a_fork_is_left_out():
+    page = a_repo_page(fork=True)
+    _, second = repos_in(page)
+
+    listed = GitHubReadableRepos(a_github_listing(page).client).list_repos()
+
+    assert [access.repo for access in listed] == [second]
+
+def test_an_archived_repo_stays():
+    page = a_repo_page(archived=True)
+
+    assert len(GitHubReadableRepos(a_github_listing(page).client).list_repos()) == 2
+
+def test_a_second_page_is_read():
+    first_page = a_repo_page()
+    second_page = [repo | {"name": repo["name"] + "-two"} for repo in a_repo_page()]
+    answers = {USER_REPOS: in_turn(json_answer(200, first_page, NEXT_PAGE), json_answer(200, second_page))}
+    for repo in repos_in(first_page) + repos_in(second_page):
+        answers |= probes_of(repo)
+
+    listed = GitHubReadableRepos(FakeGitHub(answers).client).list_repos()
+
+    assert [access.repo for access in listed] == repos_in(first_page) + repos_in(second_page)
+
+@pytest.mark.parametrize("status", [403, 404])
+@pytest.mark.parametrize(
+    ("probe", "source"),
+    [("code", Source.CODE), ("issues", Source.ISSUE), ("pulls", Source.PULL_REQUEST)],
+)
+def test_a_refused_probe_removes_only_its_source(status, probe, source):
+    page = a_repo_page()
+    first, _ = repos_in(page)
+    github = a_github_listing(page, probes_of(first, **{probe: refusal(status)}))
+
+    [first_access, second_access] = GitHubReadableRepos(github.client).list_repos()
+
+    assert first_access.readable_sources == ALL_SOURCES - {source}
+    assert second_access.readable_sources == ALL_SOURCES
+
+@pytest.mark.parametrize(
+    "probes",
+    [{"code": refusal(409)}, {"issues": refusal(410)}],
+    ids=["an empty repo", "issues turned off"],
+)
+def test_nothing_to_read_still_counts_as_readable(probes):
+    page = a_repo_page()
+    first, _ = repos_in(page)
+    github = a_github_listing(page, probes_of(first, **probes))
+
+    assert GitHubReadableRepos(github.client).list_repos()[0].readable_sources == ALL_SOURCES
+
+@pytest.mark.parametrize(
+    "probes",
+    [
+        {"code": refusal(500)},
+        {"issues": refusal(401)},
+        {"pulls": refusal(409)},
+        {"code": refusal(410)},
+        {"issues": refusal(403, LONG_WAIT)},
+        {"pulls": failing_with(httpx.ReadTimeout("timed out"))},
+    ],
+    ids=["500", "401", "409 on pulls", "410 on code", "rate limited", "timeout"],
+)
+def test_a_probe_that_fails_is_never_reported_as_unreadable(probes, waits):
+    page = a_repo_page()
+    first, _ = repos_in(page)
+    github = a_github_listing(page, probes_of(first, **probes))
+
+    with pytest.raises(SourceReadFailed) as failure:
+        GitHubReadableRepos(github.client).list_repos()
+
+    assert str(first) in str(failure.value)
+    assert_holds_no_token_or_url(failure.value)
+
+@pytest.mark.parametrize("answer", [refusal(401), json_answer(200, [{"name": "trimmed"}])], ids=["401", "unparseable"])
+def test_a_repo_list_that_cannot_be_read_fails(answer):
+    with pytest.raises(SourceReadFailed, match="repo list"):
+        GitHubReadableRepos(FakeGitHub({USER_REPOS: answer}).client).list_repos()
+```
+
+- [ ] **Step 24:** Run → FAIL (no module `github_readable_repos`).
+- [ ] **Step 25: Implement `GitHubReadableRepos`.** The list is `ask_github("the repo list", lambda: list(client.rest.paginate(...)))`, so a failure on any page is translated. One probe per Source, kept in one table that the code reads top to bottom:
+
+| Source | Request (`per_page=1`) | Statuses that mean "readable, nothing there" |
+| --- | --- | --- |
+| `CODE` | `repos.list_commits(owner, name)` | 409 |
+| `ISSUE` | `issues.list_for_repo(owner, name, state="all")` | 410 |
+| `PULL_REQUEST` | `pulls.list(owner, name, state="all")` | none |
+
+  A probe calls `ask_github` with `expected_refusals` = that Source's statuses plus 403 and 404, and does not read `.parsed_data` (only the status matters). The Source is readable unless the answer is a `GitHubRefusal` of 403 or 404. The subject is `<source> access of <repo>`.
+- [ ] **Step 26:** Run → PASS.
+
+#### Part F: docs, checks, review
+
+- [ ] **Step 27: Docs.** In `docs/architecture.md`, the GitHub access row keeps `githubkit` with the version `uv.lock` holds. No diagram changes: the GitHub box is the same.
+- [ ] **Step 28:** `make checks` → all five pass, with no test marked `integration`. Then once with the network off: `unshare -rn uv run pytest tests/adapters -k "github or archive or indexed"` → PASS.
+- [ ] **Step 29: Clean-code review.** Dispatch the `clean-code-reviewer` agent on the `src/` diff of the branch. Fix each finding or tell the builder why it is wrong. `make checks` again.
+- [ ] **Step 30: Observe** (not a committed test). In `uv run python`, build a client **without a token** (`GitHub(timeout=30.0)`, here only) and read `Repo("pallets", "markupsafe")` with the real `GitHubCodeConnector`. Print each SourceDocument's path and length. Then download the same archive by hand and print the paths that were skipped, grouped by the rule that skipped them (a throwaway script). Look at: nothing under `docs/_build` or a vendored folder got in; no file the builder would want is missing; two permalinks, opened in a browser, show exactly the text of their SourceDocument. With the builder's token not yet in `.env`, `GitHubReadableRepos` is observed in Task 16.
+- [ ] **Step 31: Commit** (after the builder says so): `List the repos the token can read`.
 
 ---
 
@@ -1039,7 +1591,7 @@ def test_repo_access_reports_each_permission(): ...  # fake probe results → Re
 - Create: `src/orgsight/adapters/github_issue_connector.py`, `src/orgsight/adapters/github_pull_request_connector.py`, `src/orgsight/adapters/github_graphql_queries.py`, `tests/adapters/test_github_issue_connector.py`, `tests/adapters/test_github_pull_request_connector.py`, `tests/fixtures/github/issues_page.json`, `tests/fixtures/github/pull_requests_page.json`
 
 **Interfaces:**
-- Consumes: `Connector`, `SourceDocument`, `Comment`, `ReviewThread` (Task 2), `github_client` (Task 7).
+- Consumes: `Connector`, `SourceDocument`, `Comment`, `ReviewThread` (Task 2); `github_client`, `ask_github`, `SourceReadFailed`, and the test helpers `FakeGitHub` and `waits` (Task 7).
 - Produces:
   - `GitHubIssueConnector(client)` (`Source.ISSUE`) and `GitHubPullRequestConnector(client)` (`Source.PULL_REQUEST`). Both page through GraphQL (50 items per page, nested comments up to 100; items with more comments fetch the rest with a follow-up query), yield one `SourceDocument` per issue/PR with `version = updatedAt`, `state` from GitHub (`MERGED` for merged PRs).
   - Pure functions `issue_documents_from_page(repo: Repo, page: dict) -> list[SourceDocument]` and `pull_request_documents_from_page(repo: Repo, page: dict) -> list[SourceDocument]`.
@@ -1062,7 +1614,7 @@ def test_merged_pull_request_has_merged_state(): ...
 def test_review_thread_keeps_its_diff_hunk_and_path(): ...
 ```
 
-- [ ] **Step 3:** Run → FAIL. **Step 4:** Implement, with a retry on GitHub's secondary rate limit honouring `Retry-After`. **Step 5:** Run → PASS.
+- [ ] **Step 3:** Run → FAIL. **Step 4:** Implement. Every request goes through `ask_github`, so a failure is a `SourceReadFailed`; the rate-limit retry is already in `github_client` (Task 7). **Step 5:** Run → PASS.
 - [ ] **Step 6: Commit** (after the builder says so): `feat(adapters): read issues and pull requests through GraphQL`.
 
 ---
@@ -1133,7 +1685,7 @@ def test_candidate_round_trips_chunk_metadata_and_indexed_at(): ...
   - `IndexReport(repo: Repo, sources: list[SourceReport])`.
   - `IndexingPorts(connectors: tuple[Connector, ...], secret_finder, personal_data_finder, code_outline, embedder, chunk_index)` (frozen dataclass).
   - `Indexer(ports: IndexingPorts, clock: Callable[[], datetime], timer: Callable[[], float])` — `index_repo(repo: Repo) -> IndexReport`.
-- Algorithm per Connector: read `indexed_versions` first; for each SourceDocument read, skip when its version equals the stored one; otherwise redact → chunk → embed (batches) → `delete_document` → `store`. After the Connector's `read` finishes **without error**, delete every ref in `indexed_versions` that was not read. A Connector error propagates after the report so far is kept; no deletion happens for that Source.
+- Algorithm per Connector: read `indexed_versions` first; for each SourceDocument read, skip when its version equals the stored one; otherwise redact → chunk → embed (batches) → `delete_document` → `store`. After the Connector's `read` finishes **without error**, delete every ref in `indexed_versions` that was not read. A Connector's `SourceReadFailed` (Task 7) propagates after the report so far is kept; no deletion happens for that Source.
 
 - [ ] **Step 1: Write the failing tests:**
 
