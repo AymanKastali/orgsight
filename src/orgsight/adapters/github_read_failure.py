@@ -11,11 +11,19 @@ from datetime import timedelta
 from typing import overload
 
 import pydantic
-from githubkit.exception import GitHubException, RateLimitExceeded, RequestFailed, RequestTimeout
+from githubkit.exception import (
+    GitHubException,
+    GraphQLError,
+    GraphQLFailed,
+    RateLimitExceeded,
+    RequestFailed,
+    RequestTimeout,
+)
 
 from orgsight.ingestion.connector import SourceReadFailed
 
 SECONDS_PER_MINUTE = 60
+UNKNOWN_ERROR_CODE = "UNKNOWN"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +63,8 @@ def ask_github[T](
         cause = f"GitHub answered {status}"
     except RequestTimeout:
         cause = "timed out"
+    except GraphQLError as error:
+        cause = _graphql_cause(error)
     except GitHubException:
         cause = "network error"
     except pydantic.ValidationError:
@@ -66,3 +76,15 @@ def ask_github[T](
 def _rate_limit_cause(retry_after: timedelta) -> str:
     minutes = math.ceil(retry_after.total_seconds() / SECONDS_PER_MINUTE)
     return f"rate limit reached, resets in about {minutes} minutes"
+
+
+def _graphql_cause(error: GraphQLError) -> str:
+    if isinstance(error, GraphQLFailed):
+        return _refused_query_cause(error)
+    return "GitHub's answer could not be paged"
+
+
+def _refused_query_cause(error: GraphQLFailed) -> str:
+    """Only the error codes: GitHub's messages can echo the query's values."""
+    codes = [reported.type or UNKNOWN_ERROR_CODE for reported in error.response.errors or []]
+    return f"GitHub refused the query ({', '.join(codes)})"

@@ -73,6 +73,9 @@ class FakeGitHub:
     def paths_asked(self) -> list[str]:
         return [request.url.path for request in self.requests]
 
+    def graphql_variables_asked(self) -> list[dict[str, object]]:
+        return [json.loads(request.content).get("variables", {}) for request in self.requests]
+
     def _answer(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         path = request.url.path
