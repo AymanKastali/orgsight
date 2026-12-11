@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from orgsight.adapters.github_code_connector import code_documents_from_archive
+from orgsight.adapters.github_code_connector import RepoCommit, code_documents_from_archive
 from orgsight.adapters.indexed_code_files import MAX_INDEXED_FILE_BYTES
 from orgsight.ingestion.connector import SourceReadFailed
 from orgsight.ingestion.source_document import (
@@ -18,7 +18,7 @@ from tests.ingestion.builders import REPO
 
 
 def documents_of(archive: bytes) -> list[SourceDocument]:
-    return list(code_documents_from_archive(REPO, SHA, archive))
+    return list(code_documents_from_archive(RepoCommit(REPO, SHA), archive))
 
 
 def paths_of(archive: bytes) -> list[str | None]:

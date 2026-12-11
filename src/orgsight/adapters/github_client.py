@@ -18,7 +18,8 @@ DO_NOT_RETRY = RetryOption(do_retry=False)
 def github_client(token: str, transport: httpx2.BaseTransport | None = None) -> GitHub:
     """A client that reads with `token`. `transport` is how requests are sent: the network by
     default, a fake in tests. Keep the client while its answers are used: githubkit closes a
-    client that has been collected."""
+    client that has been collected. Building it also quiets the githubkit and httpx2 loggers
+    for the whole process, so no request URL reaches a log."""
     _keep_urls_out_of_logs()
     return GitHub(
         token,

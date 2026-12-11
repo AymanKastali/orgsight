@@ -36,13 +36,19 @@ def is_indexed_size(byte_count: int) -> bool:
 
 def is_indexed_content(content: bytes) -> bool:
     """Text that is not blank: an empty `__init__.py` gives no Chunk."""
-    if NUL in content:
-        return False
+    return NUL not in content and _is_utf8(content) and not _is_blank(content.decode())
+
+
+def _is_utf8(content: bytes) -> bool:
     try:
-        text = content.decode("utf-8")
+        content.decode()
     except UnicodeDecodeError:
         return False
-    return not text.isspace() and text != ""
+    return True
+
+
+def _is_blank(text: str) -> bool:
+    return text.strip() == ""
 
 
 def _is_chunked_type(path: PurePosixPath) -> bool:
