@@ -43,7 +43,8 @@ pyproject.toml, uv.lock, compose.yaml, compose.gpu.yaml, Makefile,
 src/orgsight/
   ingestion/
     source_document.py   Repo, SourceDocumentRef, Source, DocumentState,
-                         DocumentMetadata, Comment, ReviewThread, SourceDocument
+                         DocumentMetadata, Comment, ReviewVerdict, ReviewThread,
+                         SourceDocument
     connector.py         Connector port, ReadableRepos port, SourceReadFailed
     redaction.py         FindingKind, Finding, SecretFinder/PersonalDataFinder
                          ports, redact_document, RedactionCounts
@@ -70,6 +71,7 @@ src/orgsight/
     tree_sitter_code_outline.py, markdown_heading_outline.py,
     code_outline_by_file_type.py, file_extension.py, indexed_code_files.py,
     github_client.py, github_read_failure.py, github_code_connector.py,
+    github_graphql_queries.py, github_graphql_reader.py, github_comments.py,
     github_issue_connector.py, github_pull_request_connector.py,
     github_readable_repos.py, ollama_embedder.py, qdrant_chunk_index.py,
     anthropic_answer_writer.py, anthropic_answer_judge.py,
@@ -1587,35 +1589,172 @@ def test_a_repo_list_that_cannot_be_read_fails(answer):
 
 ### Task 8: Issue and pull request Connectors
 
+Spec: `docs/superpowers/specs/2026-12-11-issue-and-pull-request-connectors-design.md`. Read it first; it gives the reason for every rule below. The githubkit behaviour this task relies on was run offline against githubkit 0.17.1 on Python 3.14 (listed under "Checked facts"). This task introduces no AI concept, so it has no Explain step.
+
 **Files:**
-- Create: `src/orgsight/adapters/github_issue_connector.py`, `src/orgsight/adapters/github_pull_request_connector.py`, `src/orgsight/adapters/github_graphql_queries.py`, `tests/adapters/test_github_issue_connector.py`, `tests/adapters/test_github_pull_request_connector.py`, `tests/fixtures/github/issues_page.json`, `tests/fixtures/github/pull_requests_page.json`
+- Create: `src/orgsight/adapters/github_graphql_queries.py`, `src/orgsight/adapters/github_graphql_reader.py`, `src/orgsight/adapters/github_comments.py`, `src/orgsight/adapters/github_issue_connector.py`, `src/orgsight/adapters/github_pull_request_connector.py`
+- Create (tests): `tests/adapters/test_github_graphql_reader.py`, `tests/adapters/test_issue_document.py`, `tests/adapters/test_pull_request_document.py`, `tests/adapters/test_github_issue_connector.py`, `tests/adapters/test_github_pull_request_connector.py`, `tests/fixtures/github/issues_page.json`, `tests/fixtures/github/pull_requests_page.json`
+- Modify: `src/orgsight/ingestion/source_document.py`, `src/orgsight/ingestion/chunking.py`, `src/orgsight/adapters/github_read_failure.py`, `tests/ingestion/test_chunking.py`, `tests/adapters/test_github_read_failure.py`, `tests/adapters/fake_github.py`, `tests/fixtures/github/README.md`, `CONTEXT.md` (**Comment**)
 
 **Interfaces:**
-- Consumes: `Connector`, `SourceDocument`, `Comment`, `ReviewThread` (Task 2); `github_client`, `ask_github`, `SourceReadFailed`, and the test helpers `FakeGitHub` and `waits` (Task 7).
-- Produces:
-  - `GitHubIssueConnector(client)` (`Source.ISSUE`) and `GitHubPullRequestConnector(client)` (`Source.PULL_REQUEST`). Both page through GraphQL (50 items per page, nested comments up to 100; items with more comments fetch the rest with a follow-up query), yield one `SourceDocument` per issue/PR with `version = updatedAt`, `state` from GitHub (`MERGED` for merged PRs).
-  - Pure functions `issue_documents_from_page(repo: Repo, page: dict) -> list[SourceDocument]` and `pull_request_documents_from_page(repo: Repo, page: dict) -> list[SourceDocument]`.
-  - Bot rule, shared: a comment is skipped when its author's `__typename` is `Bot` or its login ends in `[bot]`.
-  - PR review threads keep `path`, `diffHunk` and their comments; the PR diff itself is not read.
+- Consumes: `Connector`, `SourceReadFailed` (`orgsight.ingestion.connector`); `Repo`, `Source`, `SourceDocument`, `SourceDocumentRef`, `DocumentMetadata`, `DocumentState`, `Comment`, `ReviewThread` (Task 2); `ask_github` (Task 7); for tests, `FakeGitHub`, `json_answer`, `refusal`, `failing_with`, `in_turn`, `recorded`, `assert_holds_no_token_or_url` (Task 7).
+- Produces, in the domain (`source_document.py`):
+  - `class ReviewVerdict(StrEnum)`: `APPROVED = "approved"`, `CHANGES_REQUESTED = "changes_requested"`, `COMMENTED = "commented"`.
+  - `Comment` gains a last field `verdict: ReviewVerdict | None = None`; `None` is a plain comment, a verdict makes it a review summary.
+- Produces, in the adapters:
+  - `github_graphql_queries.py`:
+    - `Connection(owner_type: str, name: str, node_fields: str, first: int)`, a frozen slotted dataclass, with `selection() -> str` (the `name(first: N) { nodes { … } pageInfo { hasNextPage endCursor } }` text a query embeds) and `rest_query() -> str` (the follow-up: `query($id: ID!, $cursor: String) { node(id: $id) { ... on <owner_type> { <name>(first: 100, after: $cursor) { nodes { … } pageInfo { … } } } } }`). The first page and the follow-up share `node_fields`, so a field is written once.
+    - The five connections: `ISSUE_COMMENTS` (`Issue`, `comments`, 100), `PULL_REQUEST_COMMENTS` (`PullRequest`, `comments`, 50), `REVIEWS` (`PullRequest`, `reviews`, 20), `REVIEW_THREADS` (`PullRequest`, `reviewThreads`, 30), `THREAD_COMMENTS` (`PullRequestReviewThread`, `comments`, 20).
+    - `ISSUES_QUERY` and `PULL_REQUESTS_QUERY`, variables `$owner`, `$name`, `$cursor`; items `first: 50` (issues) and `first: 20` (PRs), `orderBy: {field: CREATED_AT, direction: ASC}`. `repository` is the only top-level field (see Checked facts).
+  - `github_graphql_reader.py`: `GraphQLReader(client: GitHub, subject: str)` with
+    - `pages(query: str, variables: dict[str, object]) -> Iterator[dict[str, Any]]`: each page's `data`; every page fetch goes through `ask_github(subject, …)`.
+    - `all_nodes(owner: dict[str, Any], connection: Connection) -> list[dict[str, Any]]`: the owner's first-page nodes of that connection, then, while its `pageInfo.hasNextPage`, the rest through `connection.rest_query()` with `{"id": owner["id"], "cursor": endCursor}`.
+  - `github_comments.py`: `GHOST_LOGIN = "ghost"`; `is_bot(author: dict[str, Any] | None) -> bool` (`__typename == "Bot"` or login ends in `[bot]`; a null author is not a bot); `comment_login(author: dict[str, Any] | None) -> str` (`ghost` for null); `comment_from(node: dict[str, Any], verdict: ReviewVerdict | None = None) -> Comment`.
+  - `github_issue_connector.py`: `issue_document(repo: Repo, issue: dict[str, Any]) -> SourceDocument | None` (`None` for a bot's issue) and `GitHubIssueConnector(client: GitHub)` with `source = Source.ISSUE`.
+  - `github_pull_request_connector.py`: `pull_request_document(repo: Repo, pull_request: dict[str, Any]) -> SourceDocument | None` and `GitHubPullRequestConnector(client: GitHub)` with `source = Source.PULL_REQUEST`.
+  - A **complete item** is the GraphQL node with every connection's `nodes` holding all its nodes (follow-ups already read), in GraphQL's own shape. `issue_document` and `pull_request_document` take only complete items, so a recorded fixture node is one.
+- Produces, for tests: `FakeGitHub.graphql_variables_asked() -> list[dict[str, object]]`, the `variables` of each request in order.
 
-- [ ] **Step 1: Record fixtures.** Write the two GraphQL queries, then record one page each from `pallets/markupsafe` with `gh api graphql -f query=... > tests/fixtures/github/...json`. Pick a PR that has at least one review thread and an issue with a bot comment (edit the fixture to add a bot comment if none exists, and say so in the test).
-- [ ] **Step 2: Write the failing tests:**
+**Checked facts** (do not re-derive; look the calls up with Context7 before writing them):
+
+- `client.graphql.request(query, variables)` returns the answer's `data` as a dict. `client.graphql.paginate(query, variables=…)` is a lazy `Paginator`: each `next()` sends one request and yields that page's whole `data`; it sets `cursor` itself from `pageInfo.endCursor`, and a starting `cursor` may be passed in `variables`. Every request is a `POST` to `/graphql` with a JSON body `{"query", "variables"}`.
+- The paginator looks for `pageInfo` by descending only into the **first** dict value at each level. A field before `repository` (such as `rateLimit`) breaks it, and so would one before the connection inside `node(id:)`.
+- A 200 with an `errors` list raises `GraphQLFailed`; `error.response.errors[i].type` is GitHub's code (`NOT_FOUND` for a repo that does not exist), and `.message` echoes the query's values (`Could not resolve to a Repository with the name 'o/n'.`). It chains to nothing.
+- An `errors` entry of type `RATE_LIMITED` (or `RATE_LIMIT`) raises `PrimaryRateLimitExceeded`, a `RateLimitExceeded`, after the answer is parsed: the client's `auto_retry` never runs, exactly one request is sent.
+- An answer with no `pageInfo` raises `GraphQLMissingPageInfo`; one whose cursor does not move raises `GraphQLMissingCursorChange`. Both are `GraphQLPaginationError`. `GraphQLFailed` and `GraphQLPaginationError` are `GraphQLError`, a `GitHubException`.
+- An error status (502) or a timeout on `/graphql` raises `RequestFailed` / `RequestTimeout` as for REST, and the client's 5xx retry applies.
+- githubkit does not validate GraphQL answers against a schema, so fixtures may be trimmed.
+
+**Review focus for this task.** Each has a test below.
+
+1. **An item with more comments than the first page holds.** Expected: the follow-up reads the rest; the SourceDocument holds both pages in order.
+2. **The builder's own pending review** (visible only to the token's user). Expected: skipped.
+3. **A review thread whose first comment is a bot's and a later one a person's.** Expected: the thread is kept with the person's comments and the hunk from the first comment.
+4. **A `NOT_FOUND` whose message names the repo.** Expected: `SourceReadFailed` names the code `NOT_FOUND` and holds none of GitHub's message.
+5. **A failure on the second page.** Expected: the first page's SourceDocuments were yielded, then `SourceReadFailed` (what to keep is Task 10's).
+
+- [ ] **Step 1: Branch and docs commit.** From an up-to-date `main`: `git switch -c issue-pr-connectors`. Commit the spec and this plan change (after the builder says so): `Specify the issue and pull request Connectors`.
+
+#### Part A: review summaries in the domain
+
+- [ ] **Step 2: Write the failing test** in `tests/ingestion/test_chunking.py`, beside the existing comment tests:
 
 ```python
-def test_issue_document_holds_title_body_and_comments_in_order(): ...
+@pytest.mark.parametrize(
+    ("verdict", "opening"),
+    [
+        (ReviewVerdict.CHANGES_REQUESTED, "alice requested changes:\n"),
+        (ReviewVerdict.APPROVED, "alice approved:\n"),
+        (ReviewVerdict.COMMENTED, "alice reviewed:\n"),
+        (None, "alice commented:\n"),
+    ],
+)
+def test_a_comment_opens_with_its_author_and_verdict(verdict, opening):
+    comment = Comment("alice", "This leaks the token.", PERMALINK, verdict=verdict)
 
-def test_bot_comments_are_skipped():
-    documents = issue_documents_from_page(REPO, load_fixture("issues_page.json"))
+    (chunk,) = chunk_document(a_pull_request(comments=(comment,)), NO_OUTLINE)
 
-    assert all(not c.author_login.endswith("[bot]") for d in documents for c in d.comments)
-
-def test_merged_pull_request_has_merged_state(): ...
-
-def test_review_thread_keeps_its_diff_hunk_and_path(): ...
+    assert f"{opening}This leaks the token." in chunk.text
 ```
 
-- [ ] **Step 3:** Run → FAIL. **Step 4:** Implement. Every request goes through `ask_github`, so a failure is a `SourceReadFailed`; the rate-limit retry is already in `github_client` (Task 7). **Step 5:** Run → PASS.
-- [ ] **Step 6: Commit** (after the builder says so): `feat(adapters): read issues and pull requests through GraphQL`.
+Use the module's existing helpers for the PR document, permalink and outline; add one only if none fits.
+
+- [ ] **Step 3:** `uv run pytest tests/ingestion/test_chunking.py` → FAIL (cannot import `ReviewVerdict`).
+- [ ] **Step 4: Implement** `ReviewVerdict` and `Comment.verdict` in `source_document.py`, and in `chunking.py` the verb by verdict: `None` → `commented`, `APPROVED` → `approved`, `CHANGES_REQUESTED` → `requested changes`, `COMMENTED` → `reviewed`. Update **Comment** in CONTEXT.md: "One comment on an issue or pull request, or a review summary with its verdict, with its author login and permalink. Bot comments are not read."
+- [ ] **Step 5:** `uv run pytest tests/ingestion` → PASS, every existing chunking test included.
+- [ ] **Step 6: Commit** (after the builder says so): `Give a review summary its verdict`.
+
+#### Part B: GraphQL failures, queries and the reader
+
+- [ ] **Step 7: Write the failing tests** in `tests/adapters/test_github_read_failure.py`, in the style of the existing ones:
+
+```python
+def test_a_refused_query_names_the_error_codes_and_not_githubs_message():
+    errors = [{"type": "NOT_FOUND", "message": "Could not resolve to a Repository with the name 'o/secret-repo'."}]
+    github = FakeGitHub({"/graphql": json_answer(200, {"data": None, "errors": errors})})
+
+    with pytest.raises(SourceReadFailed) as failure:
+        ask_github("issues of o/secret-repo", lambda: github.client.graphql.request(QUERY, {}))
+
+    assert str(failure.value) == "issues of o/secret-repo: GitHub refused the query (NOT_FOUND)"
+    assert_holds_no_token_or_url(failure.value)
+
+def test_an_answer_that_cannot_be_paged_says_so():
+    github = FakeGitHub({"/graphql": json_answer(200, {"data": {"repository": {"issues": {"nodes": []}}}})})
+
+    with pytest.raises(SourceReadFailed, match="issues of o/n: GitHub's answer could not be paged"):
+        ask_github("issues of o/n", lambda: next(github.client.graphql.paginate(QUERY, variables={})))
+
+def test_a_graphql_rate_limit_fails_with_its_reset_time_without_waiting(waits):
+    errors = [{"type": "RATE_LIMITED", "message": "limit"}]
+    reset_in_ten_minutes = {"x-ratelimit-reset": str(int(time.time()) + 600)}
+    github = FakeGitHub({"/graphql": json_answer(200, {"data": None, "errors": errors}, reset_in_ten_minutes)})
+
+    with pytest.raises(SourceReadFailed, match="rate limit reached, resets in about 10 minutes"):
+        ask_github("issues of o/n", lambda: github.client.graphql.request(QUERY, {}))
+
+    assert waits == []
+    assert len(github.requests) == 1
+```
+
+An error without a `type` is named `UNKNOWN`; several are joined with `, ` in GitHub's order.
+
+- [ ] **Step 8:** Run → FAIL (the first two read "network error").
+- [ ] **Step 9: Implement** in `ask_github`, before the generic `GitHubException` case: `GraphQLFailed` → `GitHub refused the query (<types>)`; `GraphQLPaginationError` → `GitHub's answer could not be paged`. Run → PASS.
+- [ ] **Step 10: Write `github_graphql_queries.py`** as in Interfaces. Node fields, written once each:
+  - comment (issue, PR, thread): `author { __typename login } body url createdAt`; a thread comment adds `diffHunk`.
+  - review: `author { __typename login } body url state createdAt`.
+  - thread: `id path` then `THREAD_COMMENTS.selection()`.
+  - issue: `id number title url body state createdAt updatedAt author { __typename login }` then `ISSUE_COMMENTS.selection()`.
+  - pull request: the issue's scalar fields, then the selections of `PULL_REQUEST_COMMENTS`, `REVIEWS`, `REVIEW_THREADS`.
+  - In `node(id:)`, the connection is the only field under the inline fragment.
+- [ ] **Step 11: Write the failing tests** in `tests/adapters/test_github_graphql_reader.py`, answers given `in_turn` at `/graphql`, built in the test (`{"data": …}` with a `pageInfo`):
+  - `test_pages_reads_until_github_says_there_is_no_next_page`: two pages; two `data` dicts; `graphql_variables_asked()[1]["cursor"]` is the first page's `endCursor`.
+  - `test_a_failure_on_a_later_page_raises_after_the_earlier_page_was_yielded`: second answer `refusal(502)` (in turn, enough times to outlast the 5xx retry; use `waits`); the first page is received, then `SourceReadFailed`.
+  - `test_all_nodes_without_a_next_page_asks_nothing`: an owner whose connection says `hasNextPage: false`; its nodes returned, `github.requests == []`.
+  - `test_all_nodes_reads_the_rest_by_the_owners_id_from_its_end_cursor`: owner `{"id": "I_1", "comments": {"nodes": [a], "pageInfo": {"hasNextPage": true, "endCursor": "c1"}}}`, follow-up answer `{"data": {"node": {"comments": {"nodes": [b], "pageInfo": {"hasNextPage": false, "endCursor": "c2"}}}}}`; result `[a, b]`; variables asked `{"id": "I_1", "cursor": "c1"}`.
+- [ ] **Step 12: Add `FakeGitHub.graphql_variables_asked()`** (`json.loads(request.content)["variables"]` per request). Implement `GraphQLReader`: `pages` wraps each `next()` of `client.graphql.paginate` in `ask_github` and stops at `StopIteration`; `all_nodes` reads follow-up pages through `pages`, with `cursor` set to the owner's `endCursor`. Run → PASS.
+- [ ] **Step 13: Commit** (after the builder says so): `Read GitHub's GraphQL pages and the rest of a long connection`.
+
+#### Part C: issues
+
+- [ ] **Step 14: Record the fixtures.** For each Connector query, print it (`uv run python -c "from orgsight.adapters.github_graphql_queries import ISSUES_QUERY; print(ISSUES_QUERY)" > <scratchpad>/issues.graphql`) and record from `pallets/markupsafe`: `gh api graphql -F query=@<scratchpad>/issues.graphql -f owner=pallets -f name=markupsafe > tests/fixtures/github/issues_page.json`, the same for pull requests. Then run a copy of each query with `rateLimit { cost }` added after `repository` and tell the builder both costs. Trim each fixture to the items the tests use (keep a PR with a review thread, a merged PR, a closed unmerged PR, a bot's PR, an issue with comments) and replace every person's login with a placeholder (`a-maintainer`, `a-contributor`); bot logins stay. Record the query, date and every edit in `tests/fixtures/github/README.md`.
+- [ ] **Step 15: Write the failing tests** in `tests/adapters/test_issue_document.py`. `ISSUE = recorded("issues_page.json")["data"]["repository"]["issues"]["nodes"][i]` for a chosen `i`; each test that edits a value does it in the open, on a deep copy:
+  - `test_an_issue_holds_its_title_body_and_comments_in_order`: ref `pallets/markupsafe#<n>`, `Source.ISSUE`, title, permalink is the issue `url`, body, comment texts and permalinks in the fixture's order.
+  - `test_an_issues_version_is_when_it_was_last_updated`: `version == ISSUE["updatedAt"]`, `updated_at` parsed from it.
+  - `test_an_open_issue_is_open_and_a_closed_one_closed`.
+  - `test_a_comment_by_a_bot_type_is_skipped` (`__typename: "Bot"`, login `dependabot`) and `test_a_comment_by_a_login_ending_in_bot_is_skipped` (`__typename: "User"`, login `renovate[bot]`).
+  - `test_a_deleted_users_comment_is_kept_as_ghost` (`author: None`); `test_a_deleted_users_issue_has_no_author_login`.
+  - `test_a_bots_issue_gives_no_document`.
+  - `test_an_issue_without_a_body_has_an_empty_one` (`body: ""`).
+- [ ] **Step 16:** Run → FAIL. Implement `github_comments.py` and `issue_document`. Run → PASS.
+- [ ] **Step 17: Write the failing tests** in `tests/adapters/test_github_issue_connector.py` against `FakeGitHub` (`/graphql`, `in_turn`), with pages built from the fixture:
+  - `test_the_connector_reads_every_page_of_issues`: two pages → documents of both, in order.
+  - `test_an_issue_with_more_comments_gets_the_rest_before_it_is_converted`: the first page's issue says `hasNextPage: true`; the follow-up's comment is the document's last comment.
+  - `test_a_repo_github_cannot_find_raises_source_read_failed`: `NOT_FOUND` → `SourceReadFailed` starting `issues of pallets/markupsafe`.
+- [ ] **Step 18:** Run → FAIL. Implement `GitHubIssueConnector.read`: subject `f"issues of {repo}"`; for each page's `repository.issues.nodes`, complete the item (`all_nodes(issue, ISSUE_COMMENTS)`), convert, yield what is not `None`. Run → PASS.
+- [ ] **Step 19: Commit** (after the builder says so): `Read a repo's issues from GitHub`.
+
+#### Part D: pull requests
+
+- [ ] **Step 20: Write the failing tests** in `tests/adapters/test_pull_request_document.py`, on fixture nodes:
+  - `test_a_merged_pull_request_is_merged` and `test_a_closed_unmerged_pull_request_is_closed`.
+  - `test_a_review_thread_keeps_its_path_hunk_and_comments`: path, the first comment's `diffHunk`, comment texts in order.
+  - `test_a_thread_whose_first_comment_is_a_bots_keeps_the_hunk_and_the_people`.
+  - `test_a_thread_of_only_bot_comments_is_dropped`.
+  - `test_a_review_summary_sits_among_the_comments_by_time`: a review created between two comments is the middle `Comment`, `verdict=ReviewVerdict.CHANGES_REQUESTED`.
+  - `test_a_review_with_an_empty_body_is_skipped`, `test_a_pending_review_is_skipped`, `test_a_dismissed_review_is_commented`, `test_a_bots_review_is_skipped`.
+  - `test_a_bots_pull_request_gives_no_document` (the recorded bot PR, if markupsafe has one; otherwise an edited author, said in the test).
+- [ ] **Step 21:** Run → FAIL. Implement `pull_request_document`; comments and review summaries are merged by `createdAt` (ISO 8601 UTC strings from GitHub, which sort as text, or parsed: the builder's choice). Run → PASS.
+- [ ] **Step 22: Write the failing tests** in `tests/adapters/test_github_pull_request_connector.py`:
+  - `test_the_connector_reads_every_page_of_pull_requests`.
+  - `test_a_long_thread_gets_the_rest_of_its_comments`: a thread whose `comments.pageInfo.hasNextPage` is true; the follow-up asks with the thread's `id`; the thread holds both pages.
+  - `test_a_pull_request_with_more_threads_gets_the_rest_of_them`.
+- [ ] **Step 23:** Run → FAIL. Implement `GitHubPullRequestConnector.read`: subject `f"pull requests of {repo}"`; complete comments, reviews and threads, then each thread's comments, then convert. Run → PASS.
+- [ ] **Step 24: Checks.** `make checks` → all five pass.
+- [ ] **Step 25: Observe.** With `github_client` built from `GITHUB_TOKEN`, read `pallets/markupsafe` with both Connectors and print: items read, bot items skipped, comments, review summaries by verdict, review threads, follow-ups run. Open three permalinks (an issue, a comment, a review thread comment) and check each shows its text.
+- [ ] **Step 26: Review.** Dispatch the `clean-code-reviewer` agent on the `src/` diff of the branch; fix or answer each finding; `make checks` again.
+- [ ] **Step 27: Commit** (after the builder says so): `Read a repo's pull requests from GitHub`.
 
 ---
 
