@@ -7,6 +7,13 @@ from typing import Protocol
 from orgsight.ingestion.source_document import Repo, Source, SourceDocument
 
 
+class SourceReadFailed(Exception):
+    """GitHub could not be read: an error status, a timeout, a network error, or an answer that
+    cannot be read. The message names what was read and the cause in our own words; it never
+    holds a URL, a header or a response body, and the exception chains to nothing, because
+    the request it came from carries the token."""
+
+
 class Connector(Protocol):
     """Reads one Source of a repo and emits its SourceDocuments."""
 

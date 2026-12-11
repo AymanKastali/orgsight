@@ -81,7 +81,7 @@ of truth and this column is deleted.
 | Concern | Choice | Version | ADR |
 | --- | --- | --- | --- |
 | Language and tooling | Python, uv, ruff, ty, pytest | 3.14.10, 0.13.13, 0.17.6, 1.2.0, 9.2.0 | [0001](adr/0001-python-3-14-with-uv.md) |
-| GitHub access | GitHub App, `githubkit` | 0.17.1 | [0002](adr/0002-github-app-for-github-access.md) |
+| GitHub access | GitHub App, `githubkit` over `httpx2` | 0.17.1, 2.18.1 | [0002](adr/0002-github-app-for-github-access.md) |
 | Sync | Webhooks + reconciliation | — | [0003](adr/0003-webhook-sync-with-reconciliation.md) |
 | Indexing jobs | Redis Streams, `redis` | Redis 8.12.1, redis-py 8.2.0 | [0004](adr/0004-redis-streams-for-indexing-jobs.md) |
 | Redaction | gitleaks, Presidio | 8.30.1, 2.2.366 | [0005](adr/0005-redaction-with-gitleaks-and-presidio.md) |
